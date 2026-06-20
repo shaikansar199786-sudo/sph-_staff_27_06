@@ -1,0 +1,52 @@
+{
+  "expo": {
+    "name": "Spiritual Homeo Staff",
+    "slug": "sph-staff-app",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/App icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/Noti icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#ffffff"
+    },
+    "androidStatusBar": {
+      "backgroundColor": "#00000000",
+      "barStyle": "dark-content",
+      "translucent": true
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.spiritualhomeo.staff",
+      "googleServicesFile": "./GoogleService-Info.plist"
+    },
+    "android": {
+      "package": "com.spiritualhomeo.staff",
+      "googleServicesFile": "./google-services.json",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/App icon.png",
+        "backgroundColor": "#ffffff"
+      },
+      "permissions": [
+        "CAMERA",
+        "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "0cc3611f-0191-4ddb-aa6d-873c852ac0eb"
+      }
+    },
+    "plugins": [
+      "@react-native-community/datetimepicker",
+      "expo-status-bar",
+      "expo-sharing"
+    ],
+    "owner": "salman1570"
+  }
+}
