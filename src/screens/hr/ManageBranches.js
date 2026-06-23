@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
+import { View, StyleSheet, ScrollView, TouchableOpacity, Alert, Image } from 'react-native';
 import { Text, Surface, TextInput, Button, ActivityIndicator, Card } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../context/AuthContext';
 import { db } from '../../firebase';
 import { collection, query, where, getDocs, doc, updateDoc } from 'firebase/firestore';
-import { ChevronLeft, Building2, Clock, Phone, MapPin, Save } from 'lucide-react-native';
+import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import * as ImagePicker from 'expo-image-picker';
+import { ChevronLeft, Building2, Clock, Phone, MapPin, Save, Image as ImageIcon, Upload } from 'lucide-react-native';
 
 const COLORS = {
   primary: '#a8ce3a',
@@ -29,6 +31,8 @@ const ManageBranches = ({ navigation }) => {
   const [address, setAddress] = useState('');
   const [landmark, setLandmark] = useState('');
   const [phone, setPhone] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
+  const [uploadingImage, setUploadingImage] = useState(false);
 
   const fetchBranches = async () => {
     setLoading(true);
@@ -58,6 +62,41 @@ const ManageBranches = ({ navigation }) => {
     setAddress(branch.address || '');
     setLandmark(branch.landmark || '');
     setPhone(branch.phone || '');
+    setImageUrl(branch.imageUrl || branch.image || '');
+  };
+
+  const handleImageUpload = async () => {
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        quality: 0.8,
+      });
+
+      if (!result.canceled) {
+        setUploadingImage(true);
+        const { uri } = result.assets[0];
+        
+        // Fetch image as blob
+        const response = await fetch(uri);
+        const blob = await response.blob();
+        
+        // Upload to storage
+        const fileName = `branch_images/${selectedBranch.id}_${Date.now()}.jpg`;
+        const storageRef = ref(storage, fileName);
+        await uploadBytes(storageRef, blob);
+        
+        // Get URL
+        const downloadURL = await getDownloadURL(storageRef);
+        setImageUrl(downloadURL);
+        Alert.alert('Success', 'Image uploaded successfully. Tap Save to apply.');
+      }
+    } catch (error) {
+      console.error('Image upload error:', error);
+      Alert.alert('Error', 'Failed to upload image');
+    } finally {
+      setUploadingImage(false);
+    }
   };
 
   const handleSave = async () => {
@@ -69,7 +108,8 @@ const ManageBranches = ({ navigation }) => {
         timings: timings.trim(),
         address: address.trim(),
         landmark: landmark.trim(),
-        phone: phone.trim()
+        phone: phone.trim(),
+        imageUrl: imageUrl.trim()
       });
       Alert.alert('Success', 'Clinic branch details updated successfully!');
       setSelectedBranch(null);
@@ -114,6 +154,46 @@ const ManageBranches = ({ navigation }) => {
             <View style={styles.formHeader}>
               <Building2 size={24} color={COLORS.primary} />
               <Text style={styles.branchTitle}>{selectedBranch.name}</Text>
+            </View>
+
+            {/* Image Upload Section */}
+            <View style={{ marginBottom: 20, padding: 16, borderRadius: 12, borderWidth: 1, borderColor: COLORS.border, backgroundColor: '#f8fafc' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+                <ImageIcon size={18} color={COLORS.muted} style={{ marginRight: 8 }} />
+                <Text style={{ fontSize: 14, fontWeight: '700', color: COLORS.text }}>Branch Display Image</Text>
+              </View>
+              
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+                {imageUrl ? (
+                  <Surface style={{ borderRadius: 8, elevation: 2, overflow: 'hidden' }}>
+                    <Image source={{ uri: imageUrl }} style={{ width: 100, height: 80 }} />
+                  </Surface>
+                ) : (
+                  <View style={{ width: 100, height: 80, borderRadius: 8, backgroundColor: '#e2e8f0', justifyContent: 'center', alignItems: 'center' }}>
+                    <Text style={{ fontSize: 12, color: COLORS.muted }}>No Image</Text>
+                  </View>
+                )}
+                
+                <View style={{ flex: 1 }}>
+                  <Button 
+                    mode="contained-tonal"
+                    onPress={handleImageUpload}
+                    loading={uploadingImage}
+                    disabled={uploadingImage}
+                    icon={() => <Upload size={16} color={COLORS.primary} />}
+                    buttonColor="#eff6ff"
+                    textColor={COLORS.primary}
+                    style={{ borderRadius: 8 }}
+                    contentStyle={{ paddingVertical: 4 }}
+                    labelStyle={{ fontSize: 13, fontWeight: '700' }}
+                  >
+                    {uploadingImage ? 'Uploading...' : 'Upload Image'}
+                  </Button>
+                  <Text style={{ fontSize: 11, color: COLORS.muted, marginTop: 8, lineHeight: 14 }}>
+                    Shows in Patient App "Our Branches" section
+                  </Text>
+                </View>
+              </View>
             </View>
 
             <TextInput
@@ -211,6 +291,13 @@ const ManageBranches = ({ navigation }) => {
                   <MapPin size={14} color={COLORS.muted} style={styles.infoIcon} />
                   <Text style={styles.infoText} numberOfLines={2}>
                     Address: {branch.address || 'Not Set'}
+                  </Text>
+                </View>
+                
+                <View style={styles.infoRow}>
+                  <ImageIcon size={14} color={COLORS.muted} style={styles.infoIcon} />
+                  <Text style={[styles.infoText, { color: (branch.imageUrl || branch.image) ? '#10b981' : '#f59e0b', fontWeight: '600' }]}>
+                    {(branch.imageUrl || branch.image) ? 'Image Uploaded' : 'No Image Set'}
                   </Text>
                 </View>
               </Surface>

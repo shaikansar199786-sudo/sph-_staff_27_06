@@ -74,8 +74,8 @@ const MainTabScreen = ({ navigation }) => {
         const staffBranchId = userData.branchId || '';
         const staffBranchName = userData.branchName || '';
 
-        const matchesBranch = 
-          !requestBranchId || 
+        const matchesBranch =
+          !requestBranchId ||
           requestBranchId.toLowerCase() === staffBranchId.toLowerCase() ||
           (requestBranchName && staffBranchName && requestBranchName.toLowerCase() === staffBranchName.toLowerCase());
 
@@ -84,7 +84,7 @@ const MainTabScreen = ({ navigation }) => {
         }
       });
       setPendingMedReqCount(count);
-    }, () => {});
+    }, () => { });
     return () => unsub();
   }, [userData?.branchId]);
 
@@ -97,11 +97,11 @@ const MainTabScreen = ({ navigation }) => {
     try {
       const today = new Date();
       const monthKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
-      
+
       const targetsRef = collection(db, 'monthly_targets');
       const q = query(targetsRef, where('month', '==', monthKey), where('branchId', '==', userData?.branchId));
       const snapshot = await getDocs(q);
-      
+
       setTargetsSet(!snapshot.empty);
     } catch (error) {
       console.error('Error checking targets:', error);
@@ -174,8 +174,8 @@ const MainTabScreen = ({ navigation }) => {
       {/* UNIVERSAL STATIONARY BOTTOM NAVIGATION BAR */}
       {!keyboardVisible && (
         <Surface style={[
-          styles.bottomNav, 
-          { 
+          styles.bottomNav,
+          {
             paddingBottom: Math.max(insets.bottom, 15),
             height: 65 + Math.max(insets.bottom, 15)
           }

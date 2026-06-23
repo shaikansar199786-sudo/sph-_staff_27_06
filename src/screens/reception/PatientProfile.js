@@ -1161,14 +1161,13 @@ const PatientProfile = ({ route, navigation }) => {
     }, (err) => console.error("Error listening to patient_folders:", err));
 
     // 3. Listen for global folders (needed for resolver and sharing selection)
-    const qGlobalFolders = query(
-      collection(db, 'media_folders'),
-      where('patientPhone', '==', null)
-    );
-    const unsubGlobalFolders = onSnapshot(qGlobalFolders, (snap) => {
+    const unsubGlobalFolders = onSnapshot(collection(db, 'media_folders'), (snap) => {
       const list = [];
       snap.forEach(d => {
-        list.push({ id: d.id, ...d.data() });
+        const data = d.data();
+        if (!data.patientPhone) {
+          list.push({ id: d.id, ...data });
+        }
       });
       setGlobalFolders(list);
     }, (err) => console.error("Error listening to global folders:", err));
@@ -1434,7 +1433,6 @@ const PatientProfile = ({ route, navigation }) => {
       );
       const snap = await getDocs(q);
       if (!snap.empty) {
-        Alert.alert('Already Shared', 'This folder or item is already shared with the patient.');
         return;
       }
 
@@ -1445,10 +1443,27 @@ const PatientProfile = ({ route, navigation }) => {
         sharedAt: serverTimestamp()
       });
 
-      Alert.alert('Success', 'Shared successfully with the patient.');
     } catch (err) {
       console.error(err);
       Alert.alert('Error', 'Failed to share media.');
+    }
+  };
+
+  const unshareGlobalMedia = async (type, targetId) => {
+    if (!patient?.phone) return;
+    const cleanPhone = patient.phone.replace(/\D/g, '').slice(-10);
+    try {
+      const q = query(
+        collection(db, 'shared_media'),
+        where('patientPhone', '==', cleanPhone),
+        where(type === 'folder' ? 'folderId' : 'itemId', '==', targetId)
+      );
+      const snap = await getDocs(q);
+      for (const d of snap.docs) {
+        await deleteDoc(doc(db, 'shared_media', d.id));
+      }
+    } catch (err) {
+      console.error(err);
     }
   };
 
@@ -1898,20 +1913,24 @@ const PatientProfile = ({ route, navigation }) => {
           {(() => {
             const cleanPhone = (patient?.phone || '').replace(/\D/g, '').slice(-10);
             const foldersToShow = [...patientFolders];
-            
-            sharedItems.forEach(item => {
-              if (item.type === 'folder' && item.folderId) {
-                const globalF = globalFolders.find(gf => gf.id === item.folderId);
+
+            sharedItems.forEach(si => {
+              if (si.type === 'folder') {
+                const globalF = globalFolders.find(gf => gf.id === si.folderId);
                 if (globalF && !foldersToShow.some(f => f.id === globalF.id)) {
                   foldersToShow.push({ ...globalF, isGlobalShared: true });
                 }
               }
             });
 
-            const standaloneItems = sharedItems.filter(item => item.type === 'item').map(item => {
-              const globalI = globalItems.find(gi => gi.id === item.itemId);
-              return globalI ? { ...globalI, isGlobalShared: true } : null;
-            }).filter(Boolean);
+            // Standalone items that are explicitly shared
+            const standaloneItems = sharedItems
+              .filter(si => si.type === 'item')
+              .map(si => {
+                const gi = globalItems.find(g => g.id === si.itemId);
+                return gi ? { ...gi, isGlobalShared: true } : null;
+              })
+              .filter(Boolean);
 
             if (foldersToShow.length === 0 && standaloneItems.length === 0) {
               return <Text style={{ color: COLORS.muted, fontSize: 13, marginTop: 4 }}>No shared media or educational folders.</Text>;
@@ -2052,64 +2071,102 @@ const PatientProfile = ({ route, navigation }) => {
               </View>
               
               <ScrollView style={{ flex: 1, marginBottom: 20 }}>
-                <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.muted, marginBottom: 10 }}>GLOBAL FOLDERS:</Text>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.muted, marginBottom: 10 }}>GLOBAL LIBRARY FOLDERS:</Text>
                 {globalFolders.length === 0 ? (
                   <Text style={{ color: COLORS.muted, fontSize: 12, marginBottom: 20 }}>No global folders found.</Text>
                 ) : (
                   globalFolders.map((folder) => {
                     const isShared = sharedItems.some(si => si.type === 'folder' && si.folderId === folder.id);
+                    const fItems = globalItems.filter(item => item.folderId === folder.id);
+
                     return (
-                      <View key={folder.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-                          <Folder size={18} color={COLORS.secondary} />
-                          <Text style={{ fontSize: 13, color: COLORS.text, fontWeight: '600' }} numberOfLines={1}>{folder.name}</Text>
+                      <View key={folder.id} style={{ marginBottom: 10, borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, overflow: 'hidden' }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 12, backgroundColor: '#f8fafc' }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 8 }}>
+                            <Folder size={18} color={COLORS.secondary} />
+                            <Text style={{ fontSize: 13, color: COLORS.text, fontWeight: '600', flex: 1 }} numberOfLines={1}>{folder.name}</Text>
+                          </View>
+                          <TouchableOpacity
+                            onPress={async () => {
+                              if (isShared) {
+                                await unshareGlobalMedia('folder', folder.id);
+                              } else {
+                                await handleShareGlobalMedia('folder', folder.id);
+                              }
+                            }}
+                            style={{ padding: 6, marginLeft: 10 }}
+                          >
+                            <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: isShared ? COLORS.secondary : COLORS.muted, alignItems: 'center', justifyContent: 'center', backgroundColor: isShared ? COLORS.secondary : 'transparent' }}>
+                              {isShared && <CheckCircle2 size={14} color="white" />}
+                            </View>
+                          </TouchableOpacity>
                         </View>
-                        <Button
-                          mode={isShared ? 'outlined' : 'contained'}
-                          onPress={() => !isShared && handleShareGlobalMedia('folder', folder.id)}
-                          style={{ minWidth: 80 }}
-                          labelStyle={{ fontSize: 10 }}
-                          color={COLORS.secondary}
-                          disabled={isShared}
-                        >
-                          {isShared ? 'Shared' : 'Share'}
-                        </Button>
+
+                        <View style={{ padding: 10, borderTopWidth: 1, borderTopColor: COLORS.border, backgroundColor: COLORS.white }}>
+                          {fItems.length === 0 ? (
+                            <Text style={{ color: COLORS.muted, fontSize: 12, paddingVertical: 6, textAlign: 'center' }}>No media files in this folder.</Text>
+                          ) : (
+                            fItems.map((item) => {
+                              const isItemShared = sharedItems.some(si => si.type === 'item' && si.itemId === item.id);
+                              return (
+                                <View key={item.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' }}>
+                                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                                    {item.type === 'video' ? <FileVideo size={16} color={COLORS.secondary} /> : <ImageIcon size={16} color={COLORS.primary} />}
+                                    <Text style={{ fontSize: 12, color: COLORS.text, flex: 1 }} numberOfLines={1}>{item.title}</Text>
+                                  </View>
+                                  <TouchableOpacity
+                                    onPress={async () => {
+                                      if (isItemShared) {
+                                        await unshareGlobalMedia('item', item.id);
+                                      } else {
+                                        await handleShareGlobalMedia('item', item.id);
+                                      }
+                                    }}
+                                    style={{ padding: 6, marginLeft: 10 }}
+                                  >
+                                    <View style={{ width: 20, height: 20, borderRadius: 4, borderWidth: 2, borderColor: isItemShared ? COLORS.secondary : COLORS.muted, alignItems: 'center', justifyContent: 'center', backgroundColor: isItemShared ? COLORS.secondary : 'transparent' }}>
+                                      {isItemShared && <CheckCircle2 size={12} color="white" />}
+                                    </View>
+                                  </TouchableOpacity>
+                                </View>
+                              );
+                            })
+                          )}
+                        </View>
                       </View>
                     );
                   })
                 )}
 
-                <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.muted, marginTop: 15, marginBottom: 10 }}>GLOBAL VIDEOS & IMAGES:</Text>
-                {globalItems.filter(item => {
-                  const parentFolder = globalFolders.find(f => f.id === item.folderId);
-                  return !!parentFolder;
-                }).length === 0 ? (
-                  <Text style={{ color: COLORS.muted, fontSize: 12 }}>No global media files found.</Text>
-                ) : (
-                  globalItems.filter(item => {
-                    const parentFolder = globalFolders.find(f => f.id === item.folderId);
-                    return !!parentFolder;
-                  }).map((item) => {
-                    const isShared = sharedItems.some(si => si.type === 'item' && si.itemId === item.id);
-                    return (
-                      <View key={item.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-                          {item.type === 'video' ? <FileVideo size={16} color={COLORS.secondary} /> : <ImageIcon size={16} color={COLORS.primary} />}
-                          <Text style={{ fontSize: 12, color: COLORS.text }} numberOfLines={1}>{item.title}</Text>
+                {globalItems.filter(item => !globalFolders.find(f => f.id === item.folderId)).length > 0 && (
+                  <View style={{ marginTop: 15 }}>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.muted, marginBottom: 10 }}>UNFOLDERED MEDIA:</Text>
+                    {globalItems.filter(item => !globalFolders.find(f => f.id === item.folderId)).map((item) => {
+                      const isShared = sharedItems.some(si => si.type === 'item' && si.itemId === item.id);
+                      return (
+                        <View key={item.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                            {item.type === 'video' ? <FileVideo size={16} color={COLORS.secondary} /> : <ImageIcon size={16} color={COLORS.primary} />}
+                            <Text style={{ fontSize: 12, color: COLORS.text }} numberOfLines={1}>{item.title}</Text>
+                          </View>
+                          <TouchableOpacity
+                            onPress={async () => {
+                              if (isShared) {
+                                await unshareGlobalMedia('item', item.id);
+                              } else {
+                                await handleShareGlobalMedia('item', item.id);
+                              }
+                            }}
+                            style={{ padding: 10 }}
+                          >
+                            <View style={{ width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: isShared ? COLORS.secondary : COLORS.muted, alignItems: 'center', justifyContent: 'center', backgroundColor: isShared ? COLORS.secondary : 'transparent' }}>
+                              {isShared && <CheckCircle2 size={16} color="white" />}
+                            </View>
+                          </TouchableOpacity>
                         </View>
-                        <Button
-                          mode={isShared ? 'outlined' : 'contained'}
-                          onPress={() => !isShared && handleShareGlobalMedia('item', item.id)}
-                          style={{ minWidth: 80 }}
-                          labelStyle={{ fontSize: 10 }}
-                          color={COLORS.secondary}
-                          disabled={isShared}
-                        >
-                          {isShared ? 'Shared' : 'Share'}
-                        </Button>
-                      </View>
-                    );
-                  })
+                      );
+                    })}
+                  </View>
                 )}
               </ScrollView>
 

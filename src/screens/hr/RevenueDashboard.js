@@ -153,22 +153,25 @@ const RevenueDashboard = ({ navigation }) => {
       // 1. Search term match (Name or Phone)
       const matchesSearch = !revenueSearch.trim() ||
         (patient.fullName && patient.fullName.toLowerCase().includes(revenueSearch.toLowerCase())) ||
-        (patient.phone && patient.phone.includes(revenueSearch.trim()));
+        (patient.phone && String(patient.phone).includes(revenueSearch.trim()));
 
       // 2. Branch match
       const selectedBranchName = branches.find(b => b.id === revenueBranchId)?.name;
+      const norm = (str) => (str || '').toString().trim().toLowerCase();
       const matchesBranch = revenueBranchId === 'all' ||
         patient.branchId === revenueBranchId ||
-        (patient.branchName && patient.branchName === selectedBranchName);
+        (patient.branchName && norm(patient.branchName) === norm(selectedBranchName));
 
       // 3. Date / Month match
       let matchesDateRange = true;
-      let rawDateStr = patient.paymentCollectedAt || patient.appointmentDate;
+      let rawDateStr = patient.paymentCollectedAt || patient.appointmentDate || patient.completedAt || patient.createdAt || patient.date;
 
       if (rawDateStr) {
         let d = null;
         if (rawDateStr?.toDate) {
           d = rawDateStr.toDate();
+        } else if (rawDateStr?.seconds) {
+          d = new Date(rawDateStr.seconds * 1000);
         } else if (typeof rawDateStr === 'string') {
           if (rawDateStr.includes('/')) {
             d = parseGBDateToDateObj(rawDateStr);
@@ -510,6 +513,7 @@ const RevenueDashboard = ({ navigation }) => {
             data={filteredRevenuePatients}
             renderItem={renderTransactionItem}
             keyExtractor={item => item.id}
+            keyboardShouldPersistTaps="handled"
             contentContainerStyle={st.listContent}
             ListHeaderComponent={
               <View>

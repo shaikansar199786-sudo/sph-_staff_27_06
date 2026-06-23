@@ -963,6 +963,7 @@ const PatientDetails = ({ route, navigation }) => {
 
   // Add package modal states (for doctors)
   const [addPackageModalVisible, setAddPackageModalVisible] = useState(false);
+  const [newPkgName, setNewPkgName] = useState('Standard Homeopathy Package');
   const [newPkgTotal, setNewPkgTotal] = useState('');
   const [newPkgPaid, setNewPkgPaid] = useState('0');
   const [newPkgStartDate, setNewPkgStartDate] = useState(new Date());
@@ -1866,6 +1867,9 @@ Wishing you good health!`;
         medicineFeeStatus: 'paid',
         medicineFeeMethod: medicineFeeMethod,
         medicineFeeCollectedAt: serverTimestamp(),
+        paymentAmount: increment(amt),
+        paymentStatus: 'paid',
+        status: 'completed',
         updatedAt: serverTimestamp()
       };
 
@@ -2197,14 +2201,13 @@ Wishing you good health!`;
     }, (err) => console.error("Error listening to patient_folders:", err));
 
     // 3. Listen for global folders (needed for resolver and sharing selection)
-    const qGlobalFolders = query(
-      collection(db, 'media_folders'),
-      where('patientPhone', '==', null)
-    );
-    const unsubGlobalFolders = onSnapshot(qGlobalFolders, (snap) => {
+    const unsubGlobalFolders = onSnapshot(collection(db, 'media_folders'), (snap) => {
       const list = [];
       snap.forEach(d => {
-        list.push({ id: d.id, ...d.data() });
+        const data = d.data();
+        if (!data.patientPhone) {
+          list.push({ id: d.id, ...data });
+        }
       });
       setGlobalFolders(list);
     }, (err) => console.error("Error listening to global folders:", err));
@@ -2470,7 +2473,6 @@ Wishing you good health!`;
       );
       const snap = await getDocs(q);
       if (!snap.empty) {
-        Alert.alert('Already Shared', 'This folder or item is already shared with the patient.');
         return;
       }
 
@@ -2481,10 +2483,27 @@ Wishing you good health!`;
         sharedAt: serverTimestamp()
       });
 
-      Alert.alert('Success', 'Shared successfully with the patient.');
     } catch (err) {
       console.error(err);
       Alert.alert('Error', 'Failed to share media.');
+    }
+  };
+
+  const unshareGlobalMedia = async (type, targetId) => {
+    if (!patient?.phone) return;
+    const cleanPhone = patient.phone.replace(/\D/g, '').slice(-10);
+    try {
+      const q = query(
+        collection(db, 'shared_media'),
+        where('patientPhone', '==', cleanPhone),
+        where(type === 'folder' ? 'folderId' : 'itemId', '==', targetId)
+      );
+      const snap = await getDocs(q);
+      for (const d of snap.docs) {
+        await deleteDoc(doc(db, 'shared_media', d.id));
+      }
+    } catch (err) {
+      console.error(err);
     }
   };
 
@@ -4343,7 +4362,7 @@ Wishing you good health!`;
 
               <View style={styles.exactRowBetween}>
                 <Text style={styles.exactRowLabel}>Payment Status</Text>
-                {patient?.medicineFeeStatus === 'paid' ? (
+                {(patient?.medicineFeeStatus === 'paid' || patient?.paymentStatus === 'paid' || patient?.status === 'completed' || patient?.status === 'done') ? (
                   <View style={[styles.exactStatusPill, { backgroundColor: '#dcfce7' }]}>
                     <Text style={[styles.exactStatusText, { color: '#16a34a' }]}>PAID</Text>
                   </View>
@@ -4391,12 +4410,12 @@ Wishing you good health!`;
 
               <View style={styles.exactDashedDivider} />
 
-              {patient?.medicineFeeStatus === 'paid' ? (
+              {patient?.medicineFeeStatus === 'paid' || patient?.paymentStatus === 'paid' || patient?.status === 'completed' || patient?.status === 'done' ? (
                 <View style={{ alignItems: 'center', paddingVertical: 20 }}>
                   <CheckCircle2 size={48} color="#10b981" style={{ marginBottom: 12 }} />
                   <Text style={{ fontSize: 16, fontWeight: '700', color: COLORS.text }}>Payment Recorded Successfully!</Text>
                   <Text style={{ fontSize: 13, color: COLORS.muted, marginTop: 4 }}>
-                    Method: {patient?.medicineFeeMethod?.toUpperCase()}
+                    Method: {patient?.medicineFeeMethod?.toUpperCase() || patient?.paymentMethod?.toUpperCase() || 'PAID'}
                   </Text>
                   <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
                     <TouchableOpacity
@@ -4571,66 +4590,76 @@ Wishing you good health!`;
           )}
 
           {/* Nutrition Plan Billing Card for Receptionist */}
-          {userData?.role !== 'doctor' && nutritionPlan && (
+          {userData?.role !== 'doctor' && (
             <Surface style={styles.exactCard}>
               <View style={styles.exactHeaderRow}>
                 <View style={[styles.exactIconCircle, { backgroundColor: '#f0fdf4' }]}>
                   <PlusCircle size={20} color={COLORS.primary} />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.exactTitle}>Nutrition Plan Service</Text>
-                  <Text style={styles.exactSubtitle}>Collect and manage payment for 30-Day Diet Plan</Text>
+                  <Text style={styles.exactTitle}>Nutrition & Diet Plan</Text>
+                  <Text style={styles.exactSubtitle}>Create, manage, and collect payment for 30-Day Diet Plan</Text>
                 </View>
               </View>
 
-              <View style={styles.exactRowBetween}>
-                <Text style={styles.exactRowLabel}>Payment Status</Text>
-                {nutritionPlan.paymentStatus === 'paid' ? (
-                  <View style={[styles.exactStatusPill, { backgroundColor: '#dcfce7' }]}>
-                    <Text style={[styles.exactStatusText, { color: '#16a34a' }]}>PAID</Text>
+              {nutritionPlan ? (
+                <>
+                  <View style={styles.exactRowBetween}>
+                    <Text style={styles.exactRowLabel}>Payment Status</Text>
+                    {nutritionPlan.paymentStatus === 'paid' ? (
+                      <View style={[styles.exactStatusPill, { backgroundColor: '#dcfce7' }]}>
+                        <Text style={[styles.exactStatusText, { color: '#16a34a' }]}>PAID</Text>
+                      </View>
+                    ) : (
+                      <View style={[styles.exactStatusPill, { backgroundColor: '#fee2e2' }]}>
+                        <Text style={[styles.exactStatusText, { color: '#ef4444' }]}>NOT PAID</Text>
+                      </View>
+                    )}
                   </View>
-                ) : (
-                  <View style={[styles.exactStatusPill, { backgroundColor: '#fee2e2' }]}>
-                    <Text style={[styles.exactStatusText, { color: '#ef4444' }]}>NOT PAID</Text>
+
+                  <View style={[styles.exactRowBetween, { marginTop: 16 }]}>
+                    <Text style={styles.exactRowLabel}>Nutrition Fee (₹)</Text>
+                    <Text style={styles.exactAmountText}>₹{nutritionPlan.amount}</Text>
                   </View>
-                )}
-              </View>
 
-              <View style={[styles.exactRowBetween, { marginTop: 16 }]}>
-                <Text style={styles.exactRowLabel}>Nutrition Fee (₹)</Text>
-                <Text style={styles.exactAmountText}>₹{nutritionPlan.amount}</Text>
-              </View>
+                  <View style={{ backgroundColor: '#f8fafc', padding: 10, borderRadius: 8, marginTop: 12 }}>
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.text, marginBottom: 4 }}>Prescription Intake Details:</Text>
+                    <Text style={{ fontSize: 11, color: COLORS.muted }}>Age: {nutritionPlan.age} yrs | BMI: {nutritionPlan.bmi} | Height: {nutritionPlan.height} cm | Weight: {nutritionPlan.weight} kg</Text>
+                    {nutritionPlan.deficiencies && nutritionPlan.deficiencies.length > 0 && (
+                      <Text style={{ fontSize: 11, color: COLORS.muted, marginTop: 2 }}>Deficiencies: {nutritionPlan.deficiencies.join(', ')}</Text>
+                    )}
+                  </View>
 
-              <View style={{ backgroundColor: '#f8fafc', padding: 10, borderRadius: 8, marginTop: 12 }}>
-                <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.text, marginBottom: 4 }}>Prescription Intake Details:</Text>
-                <Text style={{ fontSize: 11, color: COLORS.muted }}>Age: {nutritionPlan.age} yrs | BMI: {nutritionPlan.bmi} | Height: {nutritionPlan.height} cm | Weight: {nutritionPlan.weight} kg</Text>
-                {nutritionPlan.deficiencies && nutritionPlan.deficiencies.length > 0 && (
-                  <Text style={{ fontSize: 11, color: COLORS.muted, marginTop: 2 }}>Deficiencies: {nutritionPlan.deficiencies.join(', ')}</Text>
-                )}
-              </View>
-
-              {nutritionPlan.paymentStatus === 'pending' && !showNutritionEditor && !isCompleted && (
-                <TouchableOpacity
-                  style={{ alignSelf: 'flex-end', marginTop: 12 }}
-                  onPress={() => {
-                    handleLoadNutritionPlanForEdit(nutritionPlan);
-                    setShowNutritionEditor(true);
-                  }}
-                >
-                  <Text style={{ color: COLORS.secondary, fontSize: 12, fontWeight: '700' }}>View Diet Plan</Text>
-                </TouchableOpacity>
-              )}
-
-              {(isCompleted || nutritionPlan.paymentStatus === 'paid') && !showNutritionEditor && (
-                <TouchableOpacity
-                  style={{ alignSelf: 'flex-end', marginTop: 12 }}
-                  onPress={() => {
-                    handleLoadNutritionPlanForEdit(nutritionPlan);
-                    setShowNutritionEditor(true);
-                  }}
-                >
-                  <Text style={{ color: COLORS.secondary, fontSize: 12, fontWeight: '700' }}>View Diet Plan</Text>
-                </TouchableOpacity>
+                  {!showNutritionEditor && (
+                    <TouchableOpacity
+                      style={{ alignSelf: 'flex-end', marginTop: 12 }}
+                      onPress={() => {
+                        handleLoadNutritionPlanForEdit(nutritionPlan);
+                        setShowNutritionEditor(true);
+                      }}
+                    >
+                      <Text style={{ color: COLORS.secondary, fontSize: 12, fontWeight: '700' }}>Edit / View Diet Plan</Text>
+                    </TouchableOpacity>
+                  )}
+                </>
+              ) : (
+                !showNutritionEditor && (
+                  <View style={{ marginTop: 16 }}>
+                    <Button
+                      mode="contained"
+                      buttonColor={COLORS.primary}
+                      textColor="white"
+                      onPress={() => {
+                        handleResetNutritionForm();
+                        if (patient?.age) setNutriAge(String(patient.age));
+                        setShowNutritionEditor(true);
+                      }}
+                      icon={({ size, color }) => <Plus size={size} color={color} />}
+                    >
+                      Create 30-Day Diet Plan
+                    </Button>
+                  </View>
+                )
               )}
 
               {showNutritionEditor && (
@@ -4647,7 +4676,7 @@ Wishing you good health!`;
                         keyboardType="numeric"
                         value={nutriAge}
                         onChangeText={setNutriAge}
-                        editable={!isCompleted && nutritionPlan?.paymentStatus !== 'paid' && canAccessClinical}
+                        editable={nutritionPlan?.paymentStatus !== 'paid'}
                       />
                     </View>
                     <View style={{ flex: 1 }}>
@@ -4657,7 +4686,7 @@ Wishing you good health!`;
                         keyboardType="numeric"
                         value={nutriHeight}
                         onChangeText={setNutriHeight}
-                        editable={!isCompleted && nutritionPlan?.paymentStatus !== 'paid' && canAccessClinical}
+                        editable={nutritionPlan?.paymentStatus !== 'paid'}
                       />
                     </View>
                     <View style={{ flex: 1 }}>
@@ -4667,7 +4696,7 @@ Wishing you good health!`;
                         keyboardType="numeric"
                         value={nutriWeight}
                         onChangeText={setNutriWeight}
-                        editable={!isCompleted && nutritionPlan?.paymentStatus !== 'paid' && canAccessClinical}
+                        editable={nutritionPlan?.paymentStatus !== 'paid'}
                       />
                     </View>
                   </View>
@@ -4678,11 +4707,11 @@ Wishing you good health!`;
 
                   <Text style={styles.fieldLabel}>Nutrition Fee Amount (₹)</Text>
                   <RNTextInput
-                    style={{ backgroundColor: '#f1f5f9', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, fontSize: 13, height: 40, borderWidth: 1, borderColor: '#cbd5e1', marginBottom: 12, opacity: (canAccessClinical && !isCompleted && nutritionPlan?.paymentStatus !== 'paid') ? 1 : 0.7 }}
+                    style={{ backgroundColor: '#f1f5f9', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, fontSize: 13, height: 40, borderWidth: 1, borderColor: '#cbd5e1', marginBottom: 12, opacity: (nutritionPlan?.paymentStatus !== 'paid') ? 1 : 0.7 }}
                     keyboardType="numeric"
                     value={nutriAmount}
                     onChangeText={setNutriAmount}
-                    editable={canAccessClinical && !isCompleted && nutritionPlan?.paymentStatus !== 'paid'}
+                    editable={nutritionPlan?.paymentStatus !== 'paid'}
                   />
 
                   <Text style={styles.fieldLabel}>30-Day Diet Plan Meals</Text>
@@ -4698,7 +4727,7 @@ Wishing you good health!`;
                               style={{ flex: 1, backgroundColor: 'white', borderWidth: 1, borderColor: COLORS.border, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4, fontSize: 11 }}
                               value={meal.breakfast}
                               onChangeText={(val) => handleMealCellChange(meal.dayNumber, 'breakfast', val)}
-                              editable={!isCompleted && nutritionPlan?.paymentStatus !== 'paid' && canAccessClinical}
+                              editable={nutritionPlan?.paymentStatus !== 'paid'}
                             />
                           </View>
                           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -4707,7 +4736,7 @@ Wishing you good health!`;
                               style={{ flex: 1, backgroundColor: 'white', borderWidth: 1, borderColor: COLORS.border, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4, fontSize: 11 }}
                               value={meal.lunch}
                               onChangeText={(val) => handleMealCellChange(meal.dayNumber, 'lunch', val)}
-                              editable={!isCompleted && nutritionPlan?.paymentStatus !== 'paid' && canAccessClinical}
+                              editable={nutritionPlan?.paymentStatus !== 'paid'}
                             />
                           </View>
                           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -4716,7 +4745,7 @@ Wishing you good health!`;
                               style={{ flex: 1, backgroundColor: 'white', borderWidth: 1, borderColor: COLORS.border, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4, fontSize: 11 }}
                               value={meal.snacks}
                               onChangeText={(val) => handleMealCellChange(meal.dayNumber, 'snacks', val)}
-                              editable={!isCompleted && nutritionPlan?.paymentStatus !== 'paid' && canAccessClinical}
+                              editable={nutritionPlan?.paymentStatus !== 'paid'}
                             />
                           </View>
                           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -4725,7 +4754,7 @@ Wishing you good health!`;
                               style={{ flex: 1, backgroundColor: 'white', borderWidth: 1, borderColor: COLORS.border, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4, fontSize: 11 }}
                               value={meal.dinner}
                               onChangeText={(val) => handleMealCellChange(meal.dayNumber, 'dinner', val)}
-                              editable={!isCompleted && nutritionPlan?.paymentStatus !== 'paid' && canAccessClinical}
+                              editable={nutritionPlan?.paymentStatus !== 'paid'}
                             />
                           </View>
                         </View>
@@ -4733,7 +4762,7 @@ Wishing you good health!`;
                     ))}
                   </ScrollView>
 
-                  {isCompleted || nutritionPlan?.paymentStatus === 'paid' || !canAccessClinical ? (
+                  {nutritionPlan?.paymentStatus === 'paid' ? (
                     <Button
                       mode="contained"
                       buttonColor={COLORS.secondary}
@@ -4768,9 +4797,11 @@ Wishing you good health!`;
                 </View>
               )}
 
-              <View style={styles.exactDashedDivider} />
+              {nutritionPlan && (
+                <>
+                  <View style={styles.exactDashedDivider} />
 
-              {nutritionPlan.paymentStatus === 'paid' ? (
+                  {nutritionPlan.paymentStatus === 'paid' && (
                 <View style={{ alignItems: 'center', paddingVertical: 15 }}>
                   <CheckCircle2 size={40} color="#10b981" style={{ marginBottom: 12 }} />
                   <Text style={{ fontSize: 15, fontWeight: '700', color: COLORS.text }}>Diet Service Payment Received</Text>
@@ -4801,170 +4832,172 @@ Wishing you good health!`;
                     </TouchableOpacity>
                   </View>
                 </View>
-              ) : (
-                !showNutritionEditor && (
-                  <View>
-                    <Text style={styles.exactMethodTitle}>Payment Method</Text>
-                    <View style={styles.exactGridRow}>
-                      <TouchableOpacity
-                        style={[styles.exactMethodBtn, nutritionPaymentMethod === 'cash' && styles.exactMethodBtnActive]}
-                        onPress={() => setNutritionPaymentMethod('cash')}
-                      >
-                        <Banknote size={18} color="#16a34a" />
-                        <Text style={[styles.exactMethodBtnText, nutritionPaymentMethod === 'cash' && styles.exactMethodBtnTextActive]}>Cash</Text>
-                      </TouchableOpacity>
+              )}
 
-                      <TouchableOpacity
-                        style={[styles.exactMethodBtn, nutritionPaymentMethod === 'phonepe' && styles.exactMethodBtnActive]}
-                        onPress={() => setNutritionPaymentMethod('phonepe')}
-                      >
-                        <View style={styles.exactPhonePeCircle}>
-                          <Text style={styles.exactPhonePeText}>पे</Text>
-                        </View>
-                        <Text style={[styles.exactMethodBtnText, nutritionPaymentMethod === 'phonepe' && styles.exactMethodBtnTextActive]}>PhonePe</Text>
-                      </TouchableOpacity>
-                    </View>
-
-                    <View style={styles.exactGridRow}>
-                      <TouchableOpacity
-                        style={[styles.exactMethodBtn, nutritionPaymentMethod === 'card' && styles.exactMethodBtnActive]}
-                        onPress={() => setNutritionPaymentMethod('card')}
-                      >
-                        <CreditCard size={18} color="#3b82f6" />
-                        <Text style={[styles.exactMethodBtnText, nutritionPaymentMethod === 'card' && styles.exactMethodBtnTextActive]}>Card</Text>
-                      </TouchableOpacity>
-
-                      <TouchableOpacity
-                        style={[styles.exactMethodBtn, nutritionPaymentMethod === 'split' && styles.exactMethodBtnActive]}
-                        onPress={() => setNutritionPaymentMethod('split')}
-                      >
-                        <ArrowRightLeft size={18} color="#3b82f6" />
-                        <Text style={[styles.exactMethodBtnText, nutritionPaymentMethod === 'split' && styles.exactMethodBtnTextActive]}>Split Payment</Text>
-                      </TouchableOpacity>
-                    </View>
-
-                    {nutritionPaymentMethod === 'split' && (
-                      <View style={styles.exactSplitContainer}>
-                        <View style={styles.exactSplitHeader}>
-                          <Calculator size={16} color="#3b82f6" />
-                          <Text style={styles.exactSplitTitle}>Enter Split Amounts</Text>
-                        </View>
-
-                        {/* Split 1 */}
-                        <View style={styles.exactSplitRow}>
-                          <View style={styles.exactSegmentedControl}>
-                            {['cash', 'phonepe', 'card'].map((m) => {
-                              const isActive = nutriSplitMethod1 === m;
-                              let bg = '#ffffff';
-                              let color = '#64748b';
-                              if (isActive) {
-                                if (m === 'cash') { bg = '#3b82f6'; color = '#ffffff'; }
-                                if (m === 'phonepe') { bg = '#8b5cf6'; color = '#ffffff'; }
-                                if (m === 'card') { bg = '#3b82f6'; color = '#ffffff'; }
-                              }
-                              return (
-                                <TouchableOpacity
-                                  key={`ns1-${m}`}
-                                  style={[styles.exactSegmentBtn, { backgroundColor: bg, borderRightWidth: m === 'card' ? 0 : 1 }]}
-                                  onPress={() => setNutriSplitMethod1(m)}
-                                >
-                                  <Text style={[styles.exactSegmentText, { color }]}>
-                                    {m === 'phonepe' ? 'PhonePe' : m.charAt(0).toUpperCase() + m.slice(1)}
-                                  </Text>
-                                </TouchableOpacity>
-                              );
-                            })}
-                          </View>
-                          <TextInput
-                            mode="outlined"
-                            label={`Amount for ${nutriSplitMethod1.toUpperCase()} (₹)`}
-                            keyboardType="numeric"
-                            value={nutriSplitAmount1}
-                            onChangeText={setNutriSplitAmount1}
-                            style={{ backgroundColor: '#ffffff', height: 48, fontSize: 13 }}
-                            outlineColor={nutriSplitMethod1 === 'cash' ? '#16a34a' : nutriSplitMethod1 === 'phonepe' ? '#8b5cf6' : '#3b82f6'}
-                            activeOutlineColor={nutriSplitMethod1 === 'cash' ? '#16a34a' : nutriSplitMethod1 === 'phonepe' ? '#8b5cf6' : '#3b82f6'}
-                          />
-                        </View>
-
-                        {/* Split 2 */}
-                        <View style={styles.exactSplitRow}>
-                          <View style={styles.exactSegmentedControl}>
-                            {['cash', 'phonepe', 'card'].map((m) => {
-                              const isActive = nutriSplitMethod2 === m;
-                              let bg = '#ffffff';
-                              let color = '#64748b';
-                              if (isActive) {
-                                if (m === 'cash') { bg = '#3b82f6'; color = '#ffffff'; }
-                                if (m === 'phonepe') { bg = '#8b5cf6'; color = '#ffffff'; }
-                                if (m === 'card') { bg = '#3b82f6'; color = '#ffffff'; }
-                              }
-                              return (
-                                <TouchableOpacity
-                                  key={`ns2-${m}`}
-                                  style={[styles.exactSegmentBtn, { backgroundColor: bg, borderRightWidth: m === 'card' ? 0 : 1 }]}
-                                  onPress={() => setNutriSplitMethod2(m)}
-                                >
-                                  <Text style={[styles.exactSegmentText, { color }]}>
-                                    {m === 'phonepe' ? 'PhonePe' : m.charAt(0).toUpperCase() + m.slice(1)}
-                                  </Text>
-                                </TouchableOpacity>
-                              );
-                            })}
-                          </View>
-                          <TextInput
-                            mode="outlined"
-                            label={`Amount for ${nutriSplitMethod2.toUpperCase()} (₹)`}
-                            keyboardType="numeric"
-                            value={nutriSplitAmount2}
-                            onChangeText={setNutriSplitAmount2}
-                            style={{ backgroundColor: '#ffffff', height: 48, fontSize: 13 }}
-                            outlineColor={nutriSplitMethod2 === 'cash' ? '#16a34a' : nutriSplitMethod2 === 'phonepe' ? '#8b5cf6' : '#3b82f6'}
-                            activeOutlineColor={nutriSplitMethod2 === 'cash' ? '#16a34a' : nutriSplitMethod2 === 'phonepe' ? '#8b5cf6' : '#3b82f6'}
-                          />
-                        </View>
-
-                        <View style={styles.exactSplitTotalRow}>
-                          <Text style={styles.exactSplitTotalLabel}>Total</Text>
-                          <Text style={[styles.exactSplitTotalValue, { color: (parseFloat(nutriSplitAmount1 || 0) + parseFloat(nutriSplitAmount2 || 0)) === parseFloat(nutritionPlan.amount) ? '#16a34a' : '#ef4444' }]}>
-                            ₹{parseFloat(nutriSplitAmount1 || 0) + parseFloat(nutriSplitAmount2 || 0)} / ₹{nutritionPlan.amount}
-                          </Text>
-                        </View>
-                      </View>
-                    )}
-
-                    <View style={styles.exactInfoBox}>
-                      <Info size={16} color="#3b82f6" />
-                      <Text style={styles.exactInfoText}>Please verify the payment details before collecting the fee.</Text>
-                    </View>
+              {nutritionPlan.paymentStatus !== 'paid' && !showNutritionEditor && (
+                <View>
+                  <Text style={styles.exactMethodTitle}>Payment Method</Text>
+                  <View style={styles.exactGridRow}>
+                    <TouchableOpacity
+                      style={[styles.exactMethodBtn, nutritionPaymentMethod === 'cash' && styles.exactMethodBtnActive]}
+                      onPress={() => setNutritionPaymentMethod('cash')}
+                    >
+                      <Banknote size={18} color="#16a34a" />
+                      <Text style={[styles.exactMethodBtnText, nutritionPaymentMethod === 'cash' && styles.exactMethodBtnTextActive]}>Cash</Text>
+                    </TouchableOpacity>
 
                     <TouchableOpacity
-                      style={styles.exactSubmitBtn}
-                      onPress={() => {
-                        if (nutritionPaymentMethod === 'split') {
-                          const s1 = parseFloat(nutriSplitAmount1) || 0;
-                          const s2 = parseFloat(nutriSplitAmount2) || 0;
-                          if (s1 + s2 !== Number(nutritionPlan.amount)) {
-                            Alert.alert('Error', `Split amounts sum (₹${s1 + s2}) must equal nutrition plan fee (₹${nutritionPlan.amount}).`);
-                            return;
-                          }
-                          handleCollectNutritionFee('split', {
-                            [nutriSplitMethod1]: s1,
-                            [nutriSplitMethod2]: s2
-                          });
-                        } else {
-                          handleCollectNutritionFee(nutritionPaymentMethod);
-                        }
-                      }}
+                      style={[styles.exactMethodBtn, nutritionPaymentMethod === 'phonepe' && styles.exactMethodBtnActive]}
+                      onPress={() => setNutritionPaymentMethod('phonepe')}
                     >
-                      <Wallet size={20} color="#ffffff" />
-                      <Text style={styles.exactSubmitBtnText}>Collect Nutrition Fee</Text>
+                      <View style={styles.exactPhonePeCircle}>
+                        <Text style={styles.exactPhonePeText}>पे</Text>
+                      </View>
+                      <Text style={[styles.exactMethodBtnText, nutritionPaymentMethod === 'phonepe' && styles.exactMethodBtnTextActive]}>PhonePe</Text>
                     </TouchableOpacity>
                   </View>
-                )
+
+                  <View style={styles.exactGridRow}>
+                    <TouchableOpacity
+                      style={[styles.exactMethodBtn, nutritionPaymentMethod === 'card' && styles.exactMethodBtnActive]}
+                      onPress={() => setNutritionPaymentMethod('card')}
+                    >
+                      <CreditCard size={18} color="#3b82f6" />
+                      <Text style={[styles.exactMethodBtnText, nutritionPaymentMethod === 'card' && styles.exactMethodBtnTextActive]}>Card</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[styles.exactMethodBtn, nutritionPaymentMethod === 'split' && styles.exactMethodBtnActive]}
+                      onPress={() => setNutritionPaymentMethod('split')}
+                    >
+                      <ArrowRightLeft size={18} color="#3b82f6" />
+                      <Text style={[styles.exactMethodBtnText, nutritionPaymentMethod === 'split' && styles.exactMethodBtnTextActive]}>Split Payment</Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  {nutritionPaymentMethod === 'split' && (
+                    <View style={styles.exactSplitContainer}>
+                      <View style={styles.exactSplitHeader}>
+                        <Calculator size={16} color="#3b82f6" />
+                        <Text style={styles.exactSplitTitle}>Enter Split Amounts</Text>
+                      </View>
+
+                      {/* Split 1 */}
+                      <View style={styles.exactSplitRow}>
+                        <View style={styles.exactSegmentedControl}>
+                          {['cash', 'phonepe', 'card'].map((m) => {
+                            const isActive = nutriSplitMethod1 === m;
+                            let bg = '#ffffff';
+                            let color = '#64748b';
+                            if (isActive) {
+                              if (m === 'cash') { bg = '#3b82f6'; color = '#ffffff'; }
+                              if (m === 'phonepe') { bg = '#8b5cf6'; color = '#ffffff'; }
+                              if (m === 'card') { bg = '#3b82f6'; color = '#ffffff'; }
+                            }
+                            return (
+                              <TouchableOpacity
+                                key={`ns1-${m}`}
+                                style={[styles.exactSegmentBtn, { backgroundColor: bg, borderRightWidth: m === 'card' ? 0 : 1 }]}
+                                onPress={() => setNutriSplitMethod1(m)}
+                              >
+                                <Text style={[styles.exactSegmentText, { color }]}>
+                                  {m === 'phonepe' ? 'PhonePe' : m.charAt(0).toUpperCase() + m.slice(1)}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                        <TextInput
+                          mode="outlined"
+                          label={`Amount for ${nutriSplitMethod1.toUpperCase()} (₹)`}
+                          keyboardType="numeric"
+                          value={nutriSplitAmount1}
+                          onChangeText={setNutriSplitAmount1}
+                          style={{ backgroundColor: '#ffffff', height: 48, fontSize: 13 }}
+                          outlineColor={nutriSplitMethod1 === 'cash' ? '#16a34a' : nutriSplitMethod1 === 'phonepe' ? '#8b5cf6' : '#3b82f6'}
+                          activeOutlineColor={nutriSplitMethod1 === 'cash' ? '#16a34a' : nutriSplitMethod1 === 'phonepe' ? '#8b5cf6' : '#3b82f6'}
+                        />
+                      </View>
+
+                      {/* Split 2 */}
+                      <View style={styles.exactSplitRow}>
+                        <View style={styles.exactSegmentedControl}>
+                          {['cash', 'phonepe', 'card'].map((m) => {
+                            const isActive = nutriSplitMethod2 === m;
+                            let bg = '#ffffff';
+                            let color = '#64748b';
+                            if (isActive) {
+                              if (m === 'cash') { bg = '#3b82f6'; color = '#ffffff'; }
+                              if (m === 'phonepe') { bg = '#8b5cf6'; color = '#ffffff'; }
+                              if (m === 'card') { bg = '#3b82f6'; color = '#ffffff'; }
+                            }
+                            return (
+                              <TouchableOpacity
+                                key={`ns2-${m}`}
+                                style={[styles.exactSegmentBtn, { backgroundColor: bg, borderRightWidth: m === 'card' ? 0 : 1 }]}
+                                onPress={() => setNutriSplitMethod2(m)}
+                              >
+                                <Text style={[styles.exactSegmentText, { color }]}>
+                                  {m === 'phonepe' ? 'PhonePe' : m.charAt(0).toUpperCase() + m.slice(1)}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                        <TextInput
+                          mode="outlined"
+                          label={`Amount for ${nutriSplitMethod2.toUpperCase()} (₹)`}
+                          keyboardType="numeric"
+                          value={nutriSplitAmount2}
+                          onChangeText={setNutriSplitAmount2}
+                          style={{ backgroundColor: '#ffffff', height: 48, fontSize: 13 }}
+                          outlineColor={nutriSplitMethod2 === 'cash' ? '#16a34a' : nutriSplitMethod2 === 'phonepe' ? '#8b5cf6' : '#3b82f6'}
+                          activeOutlineColor={nutriSplitMethod2 === 'cash' ? '#16a34a' : nutriSplitMethod2 === 'phonepe' ? '#8b5cf6' : '#3b82f6'}
+                        />
+                      </View>
+
+                      <View style={styles.exactSplitTotalRow}>
+                        <Text style={styles.exactSplitTotalLabel}>Total</Text>
+                        <Text style={[styles.exactSplitTotalValue, { color: (parseFloat(nutriSplitAmount1 || 0) + parseFloat(nutriSplitAmount2 || 0)) === parseFloat(nutritionPlan.amount) ? '#16a34a' : '#ef4444' }]}>
+                          ₹{parseFloat(nutriSplitAmount1 || 0) + parseFloat(nutriSplitAmount2 || 0)} / ₹{nutritionPlan.amount}
+                        </Text>
+                      </View>
+                    </View>
+                  )}
+
+                  <View style={styles.exactInfoBox}>
+                    <Info size={16} color="#3b82f6" />
+                    <Text style={styles.exactInfoText}>Please verify the payment details before collecting the fee.</Text>
+                  </View>
+
+                  <TouchableOpacity
+                    style={styles.exactSubmitBtn}
+                    onPress={() => {
+                      if (nutritionPaymentMethod === 'split') {
+                        const s1 = parseFloat(nutriSplitAmount1) || 0;
+                        const s2 = parseFloat(nutriSplitAmount2) || 0;
+                        if (s1 + s2 !== Number(nutritionPlan.amount)) {
+                          Alert.alert('Error', `Split amounts sum (₹${s1 + s2}) must equal nutrition plan fee (₹${nutritionPlan.amount}).`);
+                          return;
+                        }
+                        handleCollectNutritionFee('split', {
+                          [nutriSplitMethod1]: s1,
+                          [nutriSplitMethod2]: s2
+                        });
+                      } else {
+                        handleCollectNutritionFee(nutritionPaymentMethod);
+                      }
+                    }}
+                  >
+                    <Wallet size={20} color="#ffffff" />
+                    <Text style={styles.exactSubmitBtnText}>Collect Nutrition Fee</Text>
+                  </TouchableOpacity>
+                </View>
               )}
-            </Surface>
+            </>
           )}
+        </Surface>
+      )}
 
           {/* ── SHARED MEDIA & EDUCATION ────────────────────────── */}
           <Surface style={styles.complaintCard}>
@@ -4993,21 +5026,27 @@ Wishing you good health!`;
 
             {/* Merge private patient folders and shared global folders */}
             {(() => {
+              // We only display folders that belong to this patient privately, 
+              // or global folders that have been explicitly shared with this patient.
               const foldersToShow = [...patientFolders];
 
-              sharedItems.forEach(item => {
-                if (item.type === 'folder' && item.folderId) {
-                  const globalF = globalFolders.find(gf => gf.id === item.folderId);
+              sharedItems.forEach(si => {
+                if (si.type === 'folder') {
+                  const globalF = globalFolders.find(gf => gf.id === si.folderId);
                   if (globalF && !foldersToShow.some(f => f.id === globalF.id)) {
                     foldersToShow.push({ ...globalF, isGlobalShared: true });
                   }
                 }
               });
 
-              const standaloneItems = sharedItems.filter(item => item.type === 'item').map(item => {
-                const globalI = globalItems.find(gi => gi.id === item.itemId);
-                return globalI ? { ...globalI, isGlobalShared: true } : null;
-              }).filter(Boolean);
+              // Standalone items that are explicitly shared
+              const standaloneItems = sharedItems
+                .filter(si => si.type === 'item')
+                .map(si => {
+                  const gi = globalItems.find(g => g.id === si.itemId);
+                  return gi ? { ...gi, isGlobalShared: true } : null;
+                })
+                .filter(Boolean);
 
               if (foldersToShow.length === 0 && standaloneItems.length === 0) {
                 return <Text style={{ color: COLORS.muted, fontSize: 13, marginTop: 4 }}>No shared media or educational folders.</Text>;
@@ -5225,66 +5264,102 @@ Wishing you good health!`;
                 </View>
 
                 <ScrollView style={{ flex: 1, marginBottom: 20 }}>
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.muted, marginBottom: 10 }}>GLOBAL FOLDERS:</Text>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.muted, marginBottom: 10 }}>GLOBAL LIBRARY FOLDERS:</Text>
                   {globalFolders.length === 0 ? (
                     <Text style={{ color: COLORS.muted, fontSize: 12, marginBottom: 20 }}>No global folders found.</Text>
                   ) : (
                     globalFolders.map((folder) => {
                       const isShared = sharedItems.some(si => si.type === 'folder' && si.folderId === folder.id);
+                      const fItems = globalItems.filter(item => item.folderId === folder.id);
+
                       return (
-                        <View key={folder.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' }}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-                            <Folder size={18} color={COLORS.secondary} />
-                            <Text style={{ fontSize: 13, color: COLORS.text, fontWeight: '600' }} numberOfLines={1}>{folder.name}</Text>
+                        <View key={folder.id} style={{ marginBottom: 10, borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, overflow: 'hidden' }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 12, backgroundColor: '#f8fafc' }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 8 }}>
+                              <Folder size={18} color={COLORS.secondary} />
+                              <Text style={{ fontSize: 13, color: COLORS.text, fontWeight: '600', flex: 1 }} numberOfLines={1}>{folder.name}</Text>
+                            </View>
+                            <TouchableOpacity
+                              onPress={async () => {
+                                if (isShared) {
+                                  await unshareGlobalMedia('folder', folder.id);
+                                } else {
+                                  await handleShareGlobalMedia('folder', folder.id);
+                                }
+                              }}
+                              style={{ padding: 6, marginLeft: 10 }}
+                            >
+                              <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: isShared ? COLORS.secondary : COLORS.muted, alignItems: 'center', justifyContent: 'center', backgroundColor: isShared ? COLORS.secondary : 'transparent' }}>
+                                {isShared && <CheckCircle2 size={14} color="white" />}
+                              </View>
+                            </TouchableOpacity>
                           </View>
-                          <Button
-                            mode={isShared ? 'outlined' : 'contained'}
-                            onPress={() => !isShared && handleShareGlobalMedia('folder', folder.id)}
-                            style={{ minWidth: 80 }}
-                            labelStyle={{ fontSize: 10 }}
-                            textColor={isShared ? COLORS.secondary : 'white'}
-                            buttonColor={isShared ? 'transparent' : COLORS.secondary}
-                            disabled={isShared}
-                          >
-                            {isShared ? 'Shared' : 'Share'}
-                          </Button>
+
+                          <View style={{ padding: 10, borderTopWidth: 1, borderTopColor: COLORS.border, backgroundColor: COLORS.white }}>
+                            {fItems.length === 0 ? (
+                              <Text style={{ color: COLORS.muted, fontSize: 12, paddingVertical: 6, textAlign: 'center' }}>No media files in this folder.</Text>
+                            ) : (
+                              fItems.map((item) => {
+                                const isItemShared = sharedItems.some(si => si.type === 'item' && si.itemId === item.id);
+                                return (
+                                  <View key={item.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' }}>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                                      {item.type === 'video' ? <FileVideo size={16} color={COLORS.secondary} /> : <ImageIcon size={16} color={COLORS.primary} />}
+                                      <Text style={{ fontSize: 12, color: COLORS.text, flex: 1 }} numberOfLines={1}>{item.title}</Text>
+                                    </View>
+                                    <TouchableOpacity
+                                      onPress={async () => {
+                                        if (isItemShared) {
+                                          await unshareGlobalMedia('item', item.id);
+                                        } else {
+                                          await handleShareGlobalMedia('item', item.id);
+                                        }
+                                      }}
+                                      style={{ padding: 6, marginLeft: 10 }}
+                                    >
+                                      <View style={{ width: 20, height: 20, borderRadius: 4, borderWidth: 2, borderColor: isItemShared ? COLORS.secondary : COLORS.muted, alignItems: 'center', justifyContent: 'center', backgroundColor: isItemShared ? COLORS.secondary : 'transparent' }}>
+                                        {isItemShared && <CheckCircle2 size={12} color="white" />}
+                                      </View>
+                                    </TouchableOpacity>
+                                  </View>
+                                );
+                              })
+                            )}
+                          </View>
                         </View>
                       );
                     })
                   )}
 
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.muted, marginTop: 15, marginBottom: 10 }}>GLOBAL VIDEOS & IMAGES:</Text>
-                  {globalItems.filter(item => {
-                    const parentFolder = globalFolders.find(f => f.id === item.folderId);
-                    return !!parentFolder;
-                  }).length === 0 ? (
-                    <Text style={{ color: COLORS.muted, fontSize: 12 }}>No global media files found.</Text>
-                  ) : (
-                    globalItems.filter(item => {
-                      const parentFolder = globalFolders.find(f => f.id === item.folderId);
-                      return !!parentFolder;
-                    }).map((item) => {
-                      const isShared = sharedItems.some(si => si.type === 'item' && si.itemId === item.id);
-                      return (
-                        <View key={item.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' }}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-                            {item.type === 'video' ? <FileVideo size={16} color={COLORS.secondary} /> : <ImageIcon size={16} color={COLORS.primary} />}
-                            <Text style={{ fontSize: 12, color: COLORS.text }} numberOfLines={1}>{item.title}</Text>
+                  {globalItems.filter(item => !globalFolders.find(f => f.id === item.folderId)).length > 0 && (
+                    <View style={{ marginTop: 15 }}>
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.muted, marginBottom: 10 }}>UNFOLDERED MEDIA:</Text>
+                      {globalItems.filter(item => !globalFolders.find(f => f.id === item.folderId)).map((item) => {
+                        const isShared = sharedItems.some(si => si.type === 'item' && si.itemId === item.id);
+                        return (
+                          <View key={item.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                              {item.type === 'video' ? <FileVideo size={16} color={COLORS.secondary} /> : <ImageIcon size={16} color={COLORS.primary} />}
+                              <Text style={{ fontSize: 12, color: COLORS.text }} numberOfLines={1}>{item.title}</Text>
+                            </View>
+                            <TouchableOpacity
+                              onPress={async () => {
+                                if (isShared) {
+                                  await unshareGlobalMedia('item', item.id);
+                                } else {
+                                  await handleShareGlobalMedia('item', item.id);
+                                }
+                              }}
+                              style={{ padding: 10 }}
+                            >
+                              <View style={{ width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: isShared ? COLORS.secondary : COLORS.muted, alignItems: 'center', justifyContent: 'center', backgroundColor: isShared ? COLORS.secondary : 'transparent' }}>
+                                {isShared && <CheckCircle2 size={16} color="white" />}
+                              </View>
+                            </TouchableOpacity>
                           </View>
-                          <Button
-                            mode={isShared ? 'outlined' : 'contained'}
-                            onPress={() => !isShared && handleShareGlobalMedia('item', item.id)}
-                            style={{ minWidth: 80 }}
-                            labelStyle={{ fontSize: 10 }}
-                            textColor={isShared ? COLORS.secondary : 'white'}
-                            buttonColor={isShared ? 'transparent' : COLORS.secondary}
-                            disabled={isShared}
-                          >
-                            {isShared ? 'Shared' : 'Share'}
-                          </Button>
-                        </View>
-                      );
-                    })
+                        );
+                      })}
+                    </View>
                   )}
                 </ScrollView>
 
