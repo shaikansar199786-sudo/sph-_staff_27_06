@@ -105,18 +105,140 @@ const RevenueDashboard = ({ navigation }) => {
       setBranches(list);
     });
 
-    // 2. Fetch all patients
-    const qPatients = query(collection(db, 'patients'));
-    const unsubPatients = onSnapshot(qPatients, (snap) => {
-      const list = [];
-      snap.forEach(doc => {
-        list.push({ id: doc.id, ...doc.data() });
+    let pats = [];
+    let appts = [];
+    let txs = [];
+
+    const processData = () => {
+      const updated = [...pats];
+      const idxMap = new Map(updated.map((p, i) => [p.id, i]));
+      const phoneMap = new Map();
+      updated.forEach((p, i) => {
+        const cleanPhone = String(p.phone || p.phoneNumber || p.contact || '').replace(/\D/g, '').slice(-10);
+        if (cleanPhone) phoneMap.set(cleanPhone, i);
       });
-      setPatients(list);
+
+      // 1. Merge paid appts into patients
+      appts.filter(a => a.paymentStatus === 'paid' || a.status === 'completed' || a.status === 'done').forEach(appt => {
+        const patientId = appt.patientId;
+        if (!patientId || patientId === 'WALKIN_USER') return;
+        const cleanApptPhone = String(appt.phone || appt.patientPhone || '').replace(/\D/g, '').slice(-10);
+        let idx = idxMap.get(patientId);
+        if (idx === undefined && cleanApptPhone) idx = phoneMap.get(cleanApptPhone);
+        const isApptPaid = appt.paymentStatus === 'paid';
+        if (idx !== undefined) {
+          if (updated[idx].paymentStatus !== 'paid' && isApptPaid) {
+            updated[idx] = {
+              ...updated[idx],
+              paymentStatus: 'paid',
+              paymentAmount: appt.amountPaid || updated[idx].paymentAmount || updated[idx].amountPaid || 0,
+              paymentMethod: appt.paymentMethod || updated[idx].paymentMethod || 'N/A',
+              paymentCollectedAt: appt.paymentCollectedAt || appt.updatedAt || updated[idx].paymentCollectedAt
+            };
+          }
+        } else {
+          updated.push({
+            id: patientId,
+            fullName: appt.patientName || 'N/A',
+            phone: appt.phone || appt.patientPhone || 'N/A',
+            branchId: appt.branchId || '',
+            branchName: appt.branchName || '',
+            doctor: appt.doctorName || '',
+            source: appt.source || 'Online',
+            appointmentDate: appt.dateString || '',
+            paymentStatus: appt.paymentStatus || 'unpaid',
+            status: appt.status || '',
+            paymentAmount: appt.amountPaid || 0,
+            paymentMethod: appt.paymentMethod || 'N/A',
+            paymentCollectedAt: appt.paymentCollectedAt || appt.updatedAt,
+            registrationId: appt.registrationId || ''
+          });
+          idxMap.set(patientId, updated.length - 1);
+        }
+      });
+
+      // 2. Merge consultation transactions
+      txs.forEach(tx => {
+        const pId = tx.patientId;
+        if (!pId) return;
+        let idx = idxMap.get(pId);
+        if (idx !== undefined && updated[idx].paymentStatus !== 'paid') {
+          updated[idx] = {
+            ...updated[idx],
+            paymentStatus: 'paid',
+            paymentAmount: tx.amount || updated[idx].paymentAmount || 0,
+            paymentMethod: tx.method || updated[idx].paymentMethod || 'N/A',
+            paymentCollectedAt: tx.timestamp || updated[idx].paymentCollectedAt
+          };
+        }
+      });
+
+      const revRecords = [];
+      const usedApptPatientIds = new Set();
+      appts.filter(a => a.paymentStatus === 'paid' || a.status === 'completed' || a.status === 'done').forEach(appt => {
+        const patientId = appt.patientId;
+        usedApptPatientIds.add(patientId);
+        let p = {};
+        if (patientId && patientId !== 'WALKIN_USER') {
+          let idx = idxMap.get(patientId);
+          if (idx === undefined) {
+             const cleanApptPhone = String(appt.phone || appt.patientPhone || '').replace(/\D/g, '').slice(-10);
+             if (cleanApptPhone) idx = phoneMap.get(cleanApptPhone);
+          }
+          if (idx !== undefined) p = updated[idx];
+        }
+        revRecords.push({
+          ...p,
+          ...appt,
+          id: p.id || appt.patientId || appt.id,
+          patientId: p.id || appt.patientId,
+          appointmentId: appt.id,
+          branchId: appt.branchId || p.branchId,
+          branchName: appt.branchName || p.branchName,
+          paymentCollectedAt: appt.paymentCollectedAt || appt.updatedAt || p.paymentCollectedAt,
+          paymentAmount: appt.amountPaid || p.paymentAmount || p.amountPaid || 0,
+          paymentMethod: appt.paymentMethod || p.paymentMethod || 'N/A',
+          source: appt.source || p.source || 'Walk-in',
+          paymentStatus: appt.paymentStatus === 'paid' ? 'paid' : (p.paymentStatus === 'paid' ? 'paid' : 'unpaid'),
+          status: appt.status || p.status,
+          itemsPaid: p.itemsPaid || appt.itemsPaid,
+          paymentSplitDetails: appt.paymentSplitDetails || p.paymentSplitDetails,
+          registrationId: p.registrationId || p.regId || appt.registrationId || appt.regId || '',
+          fullName: p.fullName || p.patientName || appt.patientName || appt.fullName || 'N/A',
+          phone: p.phone || p.patientPhone || p.phoneNumber || p.contact || appt.phone || appt.patientPhone || 'N/A'
+        });
+        const apptDateStr = appt.paymentCollectedAt ? new Date(appt.paymentCollectedAt).toDateString() : (appt.updatedAt ? new Date(appt.updatedAt).toDateString() : '');
+        if (patientId) usedApptPatientIds.add(`${patientId}_${apptDateStr}`);
+      });
+
+      updated.forEach(p => {
+        const isPaid = p.paymentStatus === 'paid';
+        const isCompleted = p.status === 'completed' || p.status === 'done';
+        if ((isPaid || isCompleted) && !usedApptPatientIds.has(p.id)) {
+          revRecords.push(p);
+        }
+      });
+
+      setPatients(revRecords);
       setLoading(false);
+    };
+
+    const unsubPatients = onSnapshot(query(collection(db, 'patients')), (snap) => {
+      pats = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      processData();
     }, (err) => {
       console.error("Error fetching patients: ", err);
       setLoading(false);
+    });
+
+    const unsubAppts = onSnapshot(query(collection(db, 'appointments')), (snap) => {
+      appts = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      processData();
+    });
+
+    const unsubTxs = onSnapshot(query(collection(db, 'transactions')), (snap) => {
+      txs = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      processData();
     });
 
     // 3. Fetch medicine forms
@@ -134,6 +256,8 @@ const RevenueDashboard = ({ navigation }) => {
     return () => {
       unsubBranches();
       unsubPatients();
+      unsubAppts();
+      unsubTxs();
       unsubMedicineForms();
     };
   }, []);
@@ -152,7 +276,7 @@ const RevenueDashboard = ({ navigation }) => {
     return patients.filter(patient => {
       // 1. Search term match (Name or Phone)
       const matchesSearch = !revenueSearch.trim() ||
-        (patient.fullName && patient.fullName.toLowerCase().includes(revenueSearch.toLowerCase())) ||
+        (patient.fullName && String(patient.fullName).toLowerCase().includes(revenueSearch.toLowerCase())) ||
         (patient.phone && String(patient.phone).includes(revenueSearch.trim()));
 
       // 2. Branch match
@@ -452,17 +576,17 @@ const RevenueDashboard = ({ navigation }) => {
   const renderTransactionItem = ({ item, index }) => {
     const amount = item.paymentStatus === 'paid' ? (item.paymentAmount || 600) : 0;
     const method = item.paymentStatus === 'paid' ? (item.paymentMethod || 'N/A').toUpperCase() : 'N/A';
-    const dateStr = item.paymentCollectedAt 
-      ? new Date(item.paymentCollectedAt).toLocaleDateString('en-IN') 
+    const dateStr = item.paymentCollectedAt
+      ? new Date(item.paymentCollectedAt).toLocaleDateString('en-IN')
       : (item.appointmentDate ? formatDateDisplay(item.appointmentDate) : 'N/A');
 
     return (
       <Surface style={st.transactionCard}>
         <View style={st.cardHeader}>
           <View style={st.patientBadgeWrapper}>
-            <Avatar.Text 
-              size={34} 
-              label={item.fullName ? item.fullName.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() : 'P'} 
+            <Avatar.Text
+              size={34}
+              label={item.fullName ? item.fullName.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() : 'P'}
               style={{ backgroundColor: COLORS.secondary + '15' }}
               labelStyle={{ color: COLORS.secondary, fontSize: 11, fontWeight: '800' }}
             />
@@ -658,7 +782,7 @@ const RevenueDashboard = ({ navigation }) => {
 
                 {/* ── FILTERS BAR ──────────────────────────────── */}
                 <Text style={st.sectionTitle}>Filter Records</Text>
-                
+
                 {/* Search box */}
                 <Surface style={st.searchContainer}>
                   <Search size={18} color={COLORS.muted} style={{ marginLeft: 10 }} />
@@ -688,8 +812,8 @@ const RevenueDashboard = ({ navigation }) => {
                   </TouchableOpacity>
 
                   {/* Date Select */}
-                  <TouchableOpacity 
-                    style={st.filterDropdown} 
+                  <TouchableOpacity
+                    style={st.filterDropdown}
                     onPress={() => setShowDatePicker(true)}
                   >
                     <View style={st.dropdownLeft}>
@@ -816,8 +940,8 @@ const RevenueDashboard = ({ navigation }) => {
 
 // ── CUSTOM ICONS ──
 const XCircle = ({ size, color }) => (
-  <View style={{ width: size, height: size, borderRadius: size/2, borderWidth: 2, borderColor: color, justifyContent: 'center', alignItems: 'center' }}>
-    <Text style={{ color: color, fontSize: size*0.6, fontWeight: '800', marginTop: -2 }}>×</Text>
+  <View style={{ width: size, height: size, borderRadius: size / 2, borderWidth: 2, borderColor: color, justifyContent: 'center', alignItems: 'center' }}>
+    <Text style={{ color: color, fontSize: size * 0.6, fontWeight: '800', marginTop: -2 }}>×</Text>
   </View>
 );
 

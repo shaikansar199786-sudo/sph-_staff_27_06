@@ -36,7 +36,7 @@ const COLORS = {
 
 const generateConsultationReceiptHtml = (appt) => {
   let paymentBreakdownRows = '';
-  let totalAmount = Number(appt.paymentAmount || appt.amount || appt.requestedAmount || 600);
+  let totalAmount = Number(appt.paymentAmount || appt.amount || appt.requestedAmount || 0);
   const methodStr = (appt.paymentMethod || appt.method || 'cash').toUpperCase();
   paymentBreakdownRows = `
     <tr>
@@ -447,7 +447,7 @@ const generateMedicineReceiptHtml = (appt) => {
 
 const generateNutritionReceiptHtml = (plan) => {
   let paymentBreakdownRows = '';
-  let totalAmount = Number(plan.amount || 500);
+  let totalAmount = Number(plan.amount || 0);
 
   if (plan.paymentMethod === 'split' && plan.paymentSplitDetails) {
     paymentBreakdownRows = Object.entries(plan.paymentSplitDetails).map(([method, val]) => `
@@ -934,8 +934,8 @@ const PatientDetails = ({ route, navigation }) => {
   const [lightboxRotation, setLightboxRotation] = useState(0);
   const lightboxScrollRef = React.useRef(null);
   const SCREEN_W = Dimensions.get('window').width;
-  const [feeAmount, setFeeAmount] = useState(600);
-  const [customAmount, setCustomAmount] = useState('600');
+  const [feeAmount, setFeeAmount] = useState(0);
+  const [customAmount, setCustomAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('cash'); // cash, upi, card
 
   // Digital Prescription Form States
@@ -985,7 +985,7 @@ const PatientDetails = ({ route, navigation }) => {
   const [nutriSymptoms, setNutriSymptoms] = useState('');
   const [nutriAvoid, setNutriAvoid] = useState('');
   const [nutriEat, setNutriEat] = useState('');
-  const [nutriAmount, setNutriAmount] = useState('500');
+  const [nutriAmount, setNutriAmount] = useState('');
   const [nutriMeals, setNutriMeals] = useState([]);
   const [submittingNutrition, setSubmittingNutrition] = useState(false);
 
@@ -1027,7 +1027,7 @@ const PatientDetails = ({ route, navigation }) => {
     try {
       html = generateConsultationReceiptHtml({
         ...patient,
-        paymentAmount: patient.paymentAmount || customAmount || 600,
+        paymentAmount: patient.paymentAmount || customAmount || 0,
         paymentMethod: patient.paymentMethod || paymentMethod || 'cash'
       });
       const { uri } = await Print.printToFileAsync({ html, base64: false });
@@ -1110,7 +1110,7 @@ const PatientDetails = ({ route, navigation }) => {
     const doctorName = patient.doctor || 'General Doctor';
     const apptDate = patient.appointmentDate || patient.dateString || new Date().toLocaleDateString('en-GB');
     const timeSlot = patient.appointmentTime || patient.timeSlot || 'N/A';
-    const amountPaid = patient.paymentAmount || customAmount || 600;
+    const amountPaid = patient.paymentAmount || customAmount || 0;
     const payMethod = (patient.paymentMethod || paymentMethod || 'cash').toUpperCase();
     const txnId = patient.paymentId || 'N/A';
     const branchName = patient.branchName || userData?.branchName || 'Clinic';
@@ -1267,7 +1267,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
   useEffect(() => {
     const fetchGlobalAndDoctorSettings = async () => {
       try {
-        let activeFee = 600;
+        let activeFee = '';
 
         // 1. Check if patient has a doctor selected
         const docName = patient?.doctor || '';
@@ -1301,9 +1301,9 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
           activeFee = Number(settingsSnap.data().consultationFee);
         }
 
-        setFeeAmount(activeFee);
+        setFeeAmount(Number(activeFee) || 0);
         if (!patient?.paymentAmount) {
-          setCustomAmount(String(activeFee));
+          setCustomAmount(activeFee !== '' ? String(activeFee) : '');
         }
       } catch (e) {
         console.error("Error loading settings:", e);
@@ -1349,7 +1349,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
     setNutriSymptoms(plan.symptoms || '');
     setNutriAvoid(plan.foodsToAvoid || '');
     setNutriEat(plan.foodsToEat || '');
-    setNutriAmount(String(plan.amount || '500'));
+    setNutriAmount(String(plan.amount || ''));
     setNutriMeals(plan.meals || []);
     setShowNutritionEditor(true);
   };
@@ -1365,7 +1365,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
     setNutriSymptoms('');
     setNutriAvoid('');
     setNutriEat('');
-    setNutriAmount('500');
+    setNutriAmount('');
     setNutriMeals([]);
     setShowNutritionEditor(false);
   };
@@ -1621,7 +1621,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
 
     const patientName = nutritionPlan.patientName || 'Patient';
     const doctorName = nutritionPlan.doctorName || 'General Doctor';
-    const amountPaid = nutritionPlan.amount || 500;
+    const amountPaid = nutritionPlan.amount || 0;
     const payMethod = (nutritionPlan.paymentMethod || 'cash').toUpperCase();
     const txnId = nutritionPlan.paymentId || 'N/A';
     const branchName = nutritionPlan.branchName || userData?.branchName || 'Clinic';
@@ -3829,7 +3829,7 @@ Wishing you good health!`;
           )}
 
           {/* Nutrition Plan - Doctor View */}
-          {canAccessClinical && (
+          {userData?.role === 'doctor' && (
             <Surface style={styles.clinicalCard}>
               <View style={styles.sectionHeader}>
                 <PlusCircle size={18} color={COLORS.primary} style={{ marginRight: 8 }} />

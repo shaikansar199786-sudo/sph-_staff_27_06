@@ -346,13 +346,13 @@ const SalaryManagement = ({ navigation }) => {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.selectedName}>{selectedStaff?.name}</Text>
                   <Text style={styles.selectedRole}>{selectedStaff?.role?.toUpperCase()}</Text>
+                  {!!selectedStaff?.loginTime && (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+                      <Clock size={12} color={COLORS.muted} style={{ marginRight: 4 }} />
+                      <Text style={styles.shiftText}>{selectedStaff.loginTime} – {selectedStaff.logoutTime}</Text>
+                    </View>
+                  )}
                 </View>
-                {selectedStaff?.loginTime && (
-                  <View style={styles.shiftBadge}>
-                    <Clock size={12} color={COLORS.secondary} />
-                    <Text style={styles.shiftText}>{selectedStaff.loginTime} – {selectedStaff.logoutTime}</Text>
-                  </View>
-                )}
               </View>
 
               {activeSubTab === 'process' ? (

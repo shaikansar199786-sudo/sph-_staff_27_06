@@ -50,7 +50,7 @@ const HRDashboard = ({ navigation, setActiveTab }) => {
   const [calViewDate, setCalViewDate] = useState(new Date());
   const [selectedCalDate, setSelectedCalDate] = useState(() => {
     const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   });
 
   const fetchHRData = useCallback(async () => {
@@ -132,8 +132,8 @@ const HRDashboard = ({ navigation, setActiveTab }) => {
       if (raw?.seconds) raw = new Date(raw.seconds * 1000).toISOString();
       if (typeof raw !== 'string') return '';
       if (raw.includes('T')) raw = raw.split('T')[0];
-      if (raw.includes('/')) { const p = raw.split('/'); if (p.length === 3 && p[2].length === 4) return `${p[2]}-${p[1].padStart(2,'0')}-${p[0].padStart(2,'0')}`; }
-      if (raw.includes('-')) { const p = raw.split('-'); if (p.length === 3 && p[0].length === 4) return raw; if (p.length === 3) return `${p[2]}-${p[1].padStart(2,'0')}-${p[0].padStart(2,'0')}`; }
+      if (raw.includes('/')) { const p = raw.split('/'); if (p.length === 3 && p[2].length === 4) return `${p[2]}-${p[1].padStart(2, '0')}-${p[0].padStart(2, '0')}`; }
+      if (raw.includes('-')) { const p = raw.split('-'); if (p.length === 3 && p[0].length === 4) return raw; if (p.length === 3) return `${p[2]}-${p[1].padStart(2, '0')}-${p[0].padStart(2, '0')}`; }
       return '';
     };
 
@@ -179,14 +179,14 @@ const HRDashboard = ({ navigation, setActiveTab }) => {
       if (raw?.seconds) raw = new Date(raw.seconds * 1000).toISOString();
       if (typeof raw !== 'string') return '';
       if (raw.includes('T')) raw = raw.split('T')[0];
-      if (raw.includes('/')) { const p = raw.split('/'); if (p.length===3&&p[2].length===4) return `${p[2]}-${p[1].padStart(2,'0')}-${p[0].padStart(2,'0')}`; }
-      if (raw.includes('-')) { const p = raw.split('-'); if (p.length===3&&p[0].length===4) return raw; if (p.length===3) return `${p[2]}-${p[1].padStart(2,'0')}-${p[0].padStart(2,'0')}`; }
+      if (raw.includes('/')) { const p = raw.split('/'); if (p.length === 3 && p[2].length === 4) return `${p[2]}-${p[1].padStart(2, '0')}-${p[0].padStart(2, '0')}`; }
+      if (raw.includes('-')) { const p = raw.split('-'); if (p.length === 3 && p[0].length === 4) return raw; if (p.length === 3) return `${p[2]}-${p[1].padStart(2, '0')}-${p[0].padStart(2, '0')}`; }
       return '';
     };
     // Use month-range queries for efficiency
     const yr = new Date().getFullYear();
-    const mo = String(new Date().getMonth()+1).padStart(2,'0');
-    const nextMo = String(new Date().getMonth()+2).padStart(2,'0');
+    const mo = String(new Date().getMonth() + 1).padStart(2, '0');
+    const nextMo = String(new Date().getMonth() + 2).padStart(2, '0');
     const monthStart = `${yr}-${mo}-01`;
     const monthEnd = `${yr}-${nextMo}-01`;
     const qP2 = query(collection(db, 'patients'), where('appointmentDate', '>=', monthStart), where('appointmentDate', '<', monthEnd), limit(500));
@@ -194,12 +194,12 @@ const HRDashboard = ({ navigation, setActiveTab }) => {
     let pats2 = [], appts2 = [];
     const merge2 = () => {
       const all = [];
-      pats2.forEach(p => all.push({ id:p.id, date:normD2(p.appointmentDate||p.date||p.createdAt), status:p.status||'waiting', amount:Number(p.paymentAmount||0), paid:p.paymentStatus==='paid', name:p.fullName||'Unknown', branch:p.branchName||'–', doctor:p.doctor||'–', source:'Walk-in' }));
-      appts2.forEach(a => all.push({ id:a.id, date:normD2(a.dateString||a.appointmentDate||a.date||a.createdAt), status:a.status||'booked', amount:Number(a.paymentAmount||a.amount||a.fee||0), paid:a.paymentStatus==='paid', name:a.patientName||'Unknown', branch:a.branchName||'–', doctor:a.doctorName||'–', source:'Online' }));
+      pats2.forEach(p => all.push({ id: p.id, date: normD2(p.appointmentDate || p.date || p.createdAt), status: p.status || 'waiting', amount: Number(p.paymentAmount || 0), paid: p.paymentStatus === 'paid', name: p.fullName || 'Unknown', branch: p.branchName || '–', doctor: p.doctor || '–', source: 'Walk-in' }));
+      appts2.forEach(a => all.push({ id: a.id, date: normD2(a.dateString || a.appointmentDate || a.date || a.createdAt), status: a.status || 'booked', amount: Number(a.paymentAmount || a.amount || a.fee || 0), paid: a.paymentStatus === 'paid', name: a.patientName || 'Unknown', branch: a.branchName || '–', doctor: a.doctorName || '–', source: 'Online' }));
       setAllMonthAppts(all.filter(a => a.date));
     };
-    const u3 = onSnapshot(qP2, snap => { pats2 = snap.docs.map(d=>({id:d.id,...d.data()})); merge2(); }, ()=>{});
-    const u4 = onSnapshot(qA2, snap => { appts2 = snap.docs.map(d=>({id:d.id,...d.data()})); merge2(); }, ()=>{});
+    const u3 = onSnapshot(qP2, snap => { pats2 = snap.docs.map(d => ({ id: d.id, ...d.data() })); merge2(); }, () => { });
+    const u4 = onSnapshot(qA2, snap => { appts2 = snap.docs.map(d => ({ id: d.id, ...d.data() })); merge2(); }, () => { });
     return () => { u3(); u4(); };
   }, []);
 
@@ -411,30 +411,30 @@ const HRDashboard = ({ navigation, setActiveTab }) => {
           const mo = calViewDate.getMonth();
           const firstDay = new Date(yr, mo, 1).getDay();
           const daysInMonth = new Date(yr, mo + 1, 0).getDate();
-          const monthStr = `${yr}-${String(mo+1).padStart(2,'0')}`;
+          const monthStr = `${yr}-${String(mo + 1).padStart(2, '0')}`;
           const todayD = new Date();
-          const todayISO = `${todayD.getFullYear()}-${String(todayD.getMonth()+1).padStart(2,'0')}-${String(todayD.getDate()).padStart(2,'0')}`;
+          const todayISO = `${todayD.getFullYear()}-${String(todayD.getMonth() + 1).padStart(2, '0')}-${String(todayD.getDate()).padStart(2, '0')}`;
 
           // Group by date
           const dayMap = {};
           allMonthAppts.filter(a => a.date && a.date.startsWith(monthStr)).forEach(a => {
-            if (!dayMap[a.date]) dayMap[a.date] = { total:0, completed:0, pending:0 };
-            const s = (a.status||'').toLowerCase();
-            if (s==='cancelled') return;
+            if (!dayMap[a.date]) dayMap[a.date] = { total: 0, completed: 0, pending: 0 };
+            const s = (a.status || '').toLowerCase();
+            if (s === 'cancelled') return;
             dayMap[a.date].total++;
-            if (s==='done'||s==='completed') dayMap[a.date].completed++;
+            if (s === 'done' || s === 'completed') dayMap[a.date].completed++;
             else dayMap[a.date].pending++;
           });
 
-          const weekDays = ['S','M','T','W','T','F','S'];
+          const weekDays = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
           const cells = [];
-          for (let i=0; i<firstDay; i++) cells.push(null);
-          for (let d=1; d<=daysInMonth; d++) cells.push(d);
+          for (let i = 0; i < firstDay; i++) cells.push(null);
+          for (let d = 1; d <= daysInMonth; d++) cells.push(d);
 
-          const selAppts = allMonthAppts.filter(a => a.date===selectedCalDate && (a.status||'').toLowerCase()!=='cancelled');
-          const selCompleted = selAppts.filter(a => a.status==='done'||a.status==='completed').length;
-          const selPending = selAppts.filter(a => a.status!=='done'&&a.status!=='completed').length;
-          const selAmount = selAppts.filter(a=>a.paid).reduce((s,a)=>s+a.amount,0);
+          const selAppts = allMonthAppts.filter(a => a.date === selectedCalDate && (a.status || '').toLowerCase() !== 'cancelled');
+          const selCompleted = selAppts.filter(a => a.status === 'done' || a.status === 'completed').length;
+          const selPending = selAppts.filter(a => a.status !== 'done' && a.status !== 'completed').length;
+          const selAmount = selAppts.filter(a => a.paid).reduce((s, a) => s + a.amount, 0);
 
           const cellW = (SCREEN_W - 48) / 7;
 
@@ -442,29 +442,29 @@ const HRDashboard = ({ navigation, setActiveTab }) => {
             <View style={{ marginBottom: 16 }}>
               <View style={st.sectionHeaderRow}>
                 <Text style={st.sectionTitle}>Appointment Calendar</Text>
-                <View style={{ flexDirection:'row', alignItems:'center', gap:6 }}>
-                  <TouchableOpacity onPress={()=>setCalViewDate(new Date(yr,mo-1,1))} style={{ width:28,height:28,borderRadius:8,backgroundColor:'#f1f5f9',alignItems:'center',justifyContent:'center' }}>
-                    <Text style={{ fontSize:16, color:COLORS.text, fontWeight:'700' }}>‹</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <TouchableOpacity onPress={() => setCalViewDate(new Date(yr, mo - 1, 1))} style={{ width: 28, height: 28, borderRadius: 8, backgroundColor: '#f1f5f9', alignItems: 'center', justifyContent: 'center' }}>
+                    <Text style={{ fontSize: 16, color: COLORS.text, fontWeight: '700' }}>‹</Text>
                   </TouchableOpacity>
-                  <Text style={{ fontSize:12, fontWeight:'700', color:COLORS.text, minWidth:90, textAlign:'center' }}>
-                    {calViewDate.toLocaleDateString('en-IN',{month:'short',year:'numeric'})}
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.text, minWidth: 90, textAlign: 'center' }}>
+                    {calViewDate.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}
                   </Text>
-                  <TouchableOpacity onPress={()=>setCalViewDate(new Date(yr,mo+1,1))} style={{ width:28,height:28,borderRadius:8,backgroundColor:'#f1f5f9',alignItems:'center',justifyContent:'center' }}>
-                    <Text style={{ fontSize:16, color:COLORS.text, fontWeight:'700' }}>›</Text>
+                  <TouchableOpacity onPress={() => setCalViewDate(new Date(yr, mo + 1, 1))} style={{ width: 28, height: 28, borderRadius: 8, backgroundColor: '#f1f5f9', alignItems: 'center', justifyContent: 'center' }}>
+                    <Text style={{ fontSize: 16, color: COLORS.text, fontWeight: '700' }}>›</Text>
                   </TouchableOpacity>
                 </View>
               </View>
 
               <Surface style={[st.roleBar, { paddingHorizontal: 12 }]}>
                 {/* Day headers */}
-                <View style={{ flexDirection:'row', marginBottom:6 }}>
-                  {weekDays.map((d,i) => <View key={i} style={{ width:cellW, alignItems:'center' }}><Text style={{ fontSize:10, fontWeight:'700', color:COLORS.muted }}>{d}</Text></View>)}
+                <View style={{ flexDirection: 'row', marginBottom: 6 }}>
+                  {weekDays.map((d, i) => <View key={i} style={{ width: cellW, alignItems: 'center' }}><Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.muted }}>{d}</Text></View>)}
                 </View>
                 {/* Day cells */}
-                <View style={{ flexDirection:'row', flexWrap:'wrap' }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
                   {cells.map((day, idx) => {
-                    if (!day) return <View key={`e${idx}`} style={{ width:cellW }} />;
-                    const dateKey = `${yr}-${String(mo+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+                    if (!day) return <View key={`e${idx}`} style={{ width: cellW }} />;
+                    const dateKey = `${yr}-${String(mo + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
                     const info = dayMap[dateKey];
                     const isToday = dateKey === todayISO;
                     const isSelected = dateKey === selectedCalDate;
@@ -480,11 +480,11 @@ const HRDashboard = ({ navigation, setActiveTab }) => {
                           alignItems: 'center', justifyContent: 'center', padding: 2
                         }}
                       >
-                        <Text style={{ fontSize:13, fontWeight: isToday||isSelected?'800':'500', color: isSelected?'#fff': isToday?COLORS.secondary : COLORS.text }}>{day}</Text>
+                        <Text style={{ fontSize: 13, fontWeight: isToday || isSelected ? '800' : '500', color: isSelected ? '#fff' : isToday ? COLORS.secondary : COLORS.text }}>{day}</Text>
                         {info && info.total > 0 && (
-                          <>                            <Text style={{ fontSize:9, fontWeight:'700', color: isSelected?'#bfdbfe':'#16a34a' }}>{info.total}</Text>
-                            {info.completed > 0 && <Text style={{ fontSize:8, color: isSelected?'#bbf7d0':'#22c55e' }}>✓{info.completed}</Text>}
-                            {info.pending > 0 && <Text style={{ fontSize:8, color: isSelected?'#fde68a':'#f59e0b' }}>⏳{info.pending}</Text>}
+                          <>                            <Text style={{ fontSize: 9, fontWeight: '700', color: isSelected ? '#bfdbfe' : '#16a34a' }}>{info.total}</Text>
+                            {info.completed > 0 && <Text style={{ fontSize: 8, color: isSelected ? '#bbf7d0' : '#22c55e' }}>✓{info.completed}</Text>}
+                            {info.pending > 0 && <Text style={{ fontSize: 8, color: isSelected ? '#fde68a' : '#f59e0b' }}>⏳{info.pending}</Text>}
                           </>
                         )}
                       </TouchableOpacity>
@@ -494,14 +494,14 @@ const HRDashboard = ({ navigation, setActiveTab }) => {
               </Surface>
 
               {/* Selected date summary chips */}
-              <View style={{ flexDirection:'row', gap:8, marginTop:10, marginBottom:6, flexWrap:'wrap' }}>
-                <Text style={{ fontSize:12, fontWeight:'700', color:COLORS.text, alignSelf:'center' }}>
-                  {new Date(selectedCalDate+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short',weekday:'short'})}
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, marginBottom: 6, flexWrap: 'wrap' }}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.text, alignSelf: 'center' }}>
+                  {new Date(selectedCalDate + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', weekday: 'short' })}
                 </Text>
-                <View style={{ backgroundColor:'#eff6ff', paddingHorizontal:10, paddingVertical:3, borderRadius:8 }}><Text style={{ fontSize:11, fontWeight:'700', color:'#3b82f6' }}>{selAppts.length} Total</Text></View>
-                <View style={{ backgroundColor:'#ecfdf5', paddingHorizontal:10, paddingVertical:3, borderRadius:8 }}><Text style={{ fontSize:11, fontWeight:'700', color:'#10b981' }}>✓ {selCompleted}</Text></View>
-                <View style={{ backgroundColor:'#fef3c7', paddingHorizontal:10, paddingVertical:3, borderRadius:8 }}><Text style={{ fontSize:11, fontWeight:'700', color:'#d97706' }}>⏳ {selPending}</Text></View>
-                {selAmount > 0 && <View style={{ backgroundColor:'#faf5ff', paddingHorizontal:10, paddingVertical:3, borderRadius:8 }}><Text style={{ fontSize:11, fontWeight:'700', color:'#8b5cf6' }}>₹{selAmount.toLocaleString('en-IN')}</Text></View>}
+                <View style={{ backgroundColor: '#eff6ff', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 8 }}><Text style={{ fontSize: 11, fontWeight: '700', color: '#3b82f6' }}>{selAppts.length} Total</Text></View>
+                <View style={{ backgroundColor: '#ecfdf5', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 8 }}><Text style={{ fontSize: 11, fontWeight: '700', color: '#10b981' }}>✓ {selCompleted}</Text></View>
+                <View style={{ backgroundColor: '#fef3c7', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 8 }}><Text style={{ fontSize: 11, fontWeight: '700', color: '#d97706' }}>⏳ {selPending}</Text></View>
+                {selAmount > 0 && <View style={{ backgroundColor: '#faf5ff', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 8 }}><Text style={{ fontSize: 11, fontWeight: '700', color: '#8b5cf6' }}>₹{selAmount.toLocaleString('en-IN')}</Text></View>}
               </View>
             </View>
           );
@@ -524,7 +524,7 @@ const HRDashboard = ({ navigation, setActiveTab }) => {
         {todayApptLoading ? (
           <ActivityIndicator size="small" color={COLORS.secondary} style={{ marginVertical: 12 }} />
         ) : (() => {
-          const displayAppts = allMonthAppts.filter(a => a.date === selectedCalDate && (a.status||'').toLowerCase() !== 'cancelled');
+          const displayAppts = allMonthAppts.filter(a => a.date === selectedCalDate && (a.status || '').toLowerCase() !== 'cancelled');
           return displayAppts.length === 0 ? (
             <Surface style={st.emptyCard}>
               <Calendar size={22} color={COLORS.muted} />

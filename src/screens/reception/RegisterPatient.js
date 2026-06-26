@@ -3,7 +3,7 @@ import { View, StyleSheet, ScrollView, TouchableOpacity, Image, Alert, Platform,
 import { Text, Surface, TextInput, Button, Avatar, RadioButton, IconButton, Badge, Menu, Divider } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { db, auth } from '../../firebase';
-import { collection, getDocs, query, where, addDoc, serverTimestamp, doc, updateDoc, increment, limit, onSnapshot } from 'firebase/firestore';
+import { collection, getDocs, query, where, addDoc, serverTimestamp, doc, updateDoc, increment, limit, onSnapshot, arrayUnion, arrayRemove } from 'firebase/firestore';
 import {
   User, Phone, Mail, Megaphone, BookOpen,
   Calendar as CalendarIcon, MapPin, Search,
@@ -183,10 +183,8 @@ const isSlotBlockedByNoShow = (slotTimeStr, dateString, noShows) => {
   }
   return false;
 };
-
 const RegisterPatient = ({ route, navigation, setActiveTab }) => {
   const { userData } = useAuth();
-
   // Form State
   const initialPatientData = {
     fullName: '',
@@ -218,7 +216,6 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
     setSelectedAppointment(null);
     setBookingMode('new');
   };
-
   // UI State
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [branches, setBranches] = useState([]);
@@ -230,7 +227,7 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
 
   // Direct walk-in checkout states
   const [checkoutModalVisible, setCheckoutModalVisible] = useState(false);
-  const [checkoutAmount, setCheckoutAmount] = useState('600');
+  const [checkoutAmount, setCheckoutAmount] = useState('');
   const [checkoutPaymentMethod, setCheckoutPaymentMethod] = useState('cash'); // 'cash' | 'upi' | 'card' | 'split' | 'phone_link'
   const [splitAmountCash, setSplitAmountCash] = useState('');
   const [splitAmountUpi, setSplitAmountUpi] = useState('');
@@ -328,13 +325,11 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
       console.error("Error fetching appointments:", e);
     }
   };
-
   // Global Patient Search
   const [globalSearchText, setGlobalSearchText] = useState('');
   const [globalSearchResults, setGlobalSearchResults] = useState([]);
   const [isSearchingGlobal, setIsSearchingGlobal] = useState(false);
   const searchTimeoutRef = React.useRef(null);
-
   const handleSearchPatient = (text) => {
     setGlobalSearchText(text);
     if (!text || text.trim().length < 1) {
@@ -342,11 +337,9 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
       if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
       return;
     }
-    
     if (searchTimeoutRef.current) {
       clearTimeout(searchTimeoutRef.current);
     }
-    
     searchTimeoutRef.current = setTimeout(async () => {
       setIsSearchingGlobal(true);
       try {
@@ -376,7 +369,6 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
             limit(10)
           );
           promises.push(getDocs(qNameCap));
-
           const qNameLower = query(
             collection(db, 'patients'),
             where('fullName', '>=', textLower),
@@ -384,7 +376,6 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
             limit(5)
           );
           promises.push(getDocs(qNameLower));
-
           const qNameUpper = query(
             collection(db, 'patients'),
             where('fullName', '>=', textUpper),
@@ -393,7 +384,6 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
           );
           promises.push(getDocs(qNameUpper));
         }
-
         // 3. Registration ID search
         const qReg = query(
           collection(db, 'patients'),
@@ -409,7 +399,6 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
             results.push({ id: doc.id, ...doc.data() });
           });
         });
-
         // Deduplicate results by document ID
         const uniqueResults = [];
         const seenIds = new Set();
@@ -428,19 +417,16 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
       }
     }, 400); // 400ms debounce
   };
-
   // Fetch doctors dynamically from Firestore
   useEffect(() => {
     const fetchFirestoreDoctors = async () => {
       try {
         const q = query(collection(db, 'users'), where('role', '==', 'doctor'));
         const snap = await getDocs(q);
-
         const list = [];
         const normalizeName = (name) => {
           return name.toLowerCase().replace(/^dr\.\s*/, '').replace(/^dr\s*/, '').replace(/[^a-z0-9]/g, '');
         };
-
         snap.forEach(doc => {
           const u = doc.data();
           const docName = u.name || '';
@@ -457,7 +443,7 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
               ...DOCTOR_SCHEDULES[matchedKey],
               id: doc.id,
               name: docName || DOCTOR_SCHEDULES[matchedKey].name,
-              consultationFee: u.consultationFee !== undefined ? Number(u.consultationFee) : 600
+              consultationFee: u.consultationFee !== undefined ? Number(u.consultationFee) : ''
             };
           } else {
             const doctorBranches = u.branchName ? [u.branchName] : ['KPHB', 'Chandnagar', 'Nallagandla', 'Dilshuknagar'];
@@ -472,7 +458,7 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
               specialty: u.specialty || 'Homeopathic Physician',
               image: u.image || 'https://images.unsplash.com/photo-1559839734-2b71f153678e?auto=format&fit=crop&q=80&w=300',
               branches: doctorBranches,
-              consultationFee: u.consultationFee !== undefined ? Number(u.consultationFee) : 600,
+              consultationFee: u.consultationFee !== undefined ? Number(u.consultationFee) : '',
               timings: timings
             };
           }
@@ -515,9 +501,9 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
         regID: prefillPatient.registrationId || prefillPatient.regId || prev.regID,
         doctor: docObj || prev.doctor,
         date: prefillPatient.followUpDate ? new Date(prefillPatient.followUpDate) : new Date(),
-        branch: prefillPatient.branchName || prefillPatient.branchId ? { 
-          id: prefillPatient.branchName || prefillPatient.branchId, 
-          name: getCanonicalBranchName(prefillPatient.branchName || prefillPatient.branchId) 
+        branch: prefillPatient.branchName || prefillPatient.branchId ? {
+          id: prefillPatient.branchName || prefillPatient.branchId,
+          name: getCanonicalBranchName(prefillPatient.branchName || prefillPatient.branchId)
         } : prev.branch,
         pendingAmount: prefillPatient.pendingAmount || 0,
       }));
@@ -613,7 +599,54 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
           where('dateString', '==', dateString)
         );
 
-        unsubAppointments = onSnapshot(qAppts, (snapshot) => {
+        const qExtra = query(
+          collection(db, 'extra_slots'),
+          where('doctorId', '==', patientData.doctor.id),
+          where('dateString', '==', dateString)
+        );
+
+        let latestCounts = {};
+        let latestExtraSlots = [];
+
+        const updateCombinedList = () => {
+          const generatedList = generateSlotsForSelected(patientData.doctor, patientData.branch.name, patientData.date);
+          const existingDbSlots = Object.keys(latestCounts).filter(t => t && t !== 'null' && t !== 'undefined');
+          const combinedList = [...new Set([...generatedList, ...existingDbSlots, ...latestExtraSlots])];
+
+          combinedList.sort((a, b) => {
+            const parseToMin = (t) => {
+              const m = t.match(/(\d+):(\d+)\s*(AM|PM)/i);
+              if (!m) return 0;
+              let h = parseInt(m[1], 10), min = parseInt(m[2], 10);
+              if (m[3].toUpperCase() === 'PM' && h < 12) h += 12;
+              if (m[3].toUpperCase() === 'AM' && h === 12) h = 0;
+              return h * 60 + min;
+            };
+            return parseToMin(a) - parseToMin(b);
+          });
+
+          const slotsWithAvailability = combinedList.map(time => {
+            const booked = latestCounts[time] || 0;
+            const sessionsLeft = 3 - booked;
+            const isPastSlot = isSelectedDateToday && parseTimeToMinutes(time) <= currentMinutes;
+            const isNoShowBlocked = isSlotBlockedByNoShow(time, dateString, activeNoShows);
+            const isFull = booked >= 3;
+            return {
+              time,
+              bookedCount: booked,
+              sessionsLeft: sessionsLeft > 0 ? sessionsLeft : 0,
+              isAvailable: !isPastSlot && !isNoShowBlocked,
+              isFull: isFull,
+              isBlockedByNoShow: isNoShowBlocked,
+              isExtra: !generatedList.includes(time) && booked === 0
+            };
+          });
+
+          setAvailableSlots(slotsWithAvailability);
+          setFetchingSlots(false);
+        };
+
+        const unsubAppointmentsReal = onSnapshot(qAppts, (snapshot) => {
           const bookings = snapshot.docs.map(doc => doc.data());
           const counts = {};
           const targetBranch = normalizeBranchName(patientData.branch.name);
@@ -624,28 +657,31 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
               counts[b.timeSlot] = (counts[b.timeSlot] || 0) + 1;
             }
           });
-
-          const generatedList = generateSlotsForSelected(patientData.doctor, patientData.branch.name, patientData.date);
-          const slotsWithAvailability = generatedList.map(time => {
-            const booked = counts[time] || 0;
-            const sessionsLeft = 3 - booked;
-            const isPastSlot = isSelectedDateToday && parseTimeToMinutes(time) <= currentMinutes;
-            const isNoShowBlocked = isSlotBlockedByNoShow(time, dateString, activeNoShows);
-            return {
-              time,
-              bookedCount: booked,
-              sessionsLeft: sessionsLeft > 0 ? sessionsLeft : 0,
-              isAvailable: booked < 3 && !isPastSlot && !isNoShowBlocked,
-              isBlockedByNoShow: isNoShowBlocked
-            };
-          });
-
-          setAvailableSlots(slotsWithAvailability);
-          setFetchingSlots(false);
+          latestCounts = counts;
+          updateCombinedList();
         }, (error) => {
           console.error("Error setting up slots listener:", error);
           setFetchingSlots(false);
         });
+
+        const unsubExtraReal = onSnapshot(qExtra, (snapshot) => {
+          let slots = [];
+          const targetBranch = normalizeBranchName(patientData.branch.name);
+          snapshot.forEach(docSnap => {
+            const data = docSnap.data();
+            const bBranch = normalizeBranchName(data.branchName || data.branchId);
+            if (bBranch === targetBranch && data.slots) {
+              slots = [...slots, ...data.slots];
+            }
+          });
+          latestExtraSlots = slots;
+          updateCombinedList();
+        });
+
+        unsubAppointments = () => {
+          unsubAppointmentsReal();
+          unsubExtraReal();
+        };
 
       } catch (error) {
         console.error("Error fetching slots:", error);
@@ -678,12 +714,7 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
     }
   }, [patientData.branch]);
 
-  // 4. Dynamic Consultation Fee Setup
-  useEffect(() => {
-    if (patientData.doctor) {
-      setCheckoutAmount(String(patientData.doctor.consultationFee || 600));
-    }
-  }, [patientData.doctor]);
+  // 4. Dynamic Consultation Fee Setup removed as requested to keep fee manual
 
   const getFirstAvailableDate = (doctor, branchName, fallbackDate) => {
     if (!doctor || !branchName) return fallbackDate || new Date();
@@ -924,11 +955,45 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
         console.error('Error calculating queue order:', err);
       }
 
+      // Find patient by phone if patientId isn't explicitly selected
+      let finalPatientId = patientData.patientId;
+      let regId = patientData.patientId && patientData.regID ? patientData.regID : null;
+
+      if (!finalPatientId && patientData.phone) {
+        const rawPhone = patientData.phone.trim();
+        const cleanPhone = rawPhone.replace(/\D/g, '').slice(-10);
+        
+        if (cleanPhone.length === 10) {
+          // Check raw phone, +91 format, and just 10 digits
+          const possiblePhones = [
+            rawPhone,
+            `+91${cleanPhone}`,
+            `+91 ${cleanPhone}`,
+            cleanPhone
+          ];
+
+          for (const p of possiblePhones) {
+            const qExact = query(
+              collection(db, 'patients'),
+              where('phone', '==', p),
+              limit(1)
+            );
+            const snapExisting = await getDocs(qExact);
+            if (!snapExisting.empty) {
+              const existingDoc = snapExisting.docs[0];
+              finalPatientId = existingDoc.id;
+              regId = existingDoc.data().registrationId || existingDoc.data().regId || null;
+              break;
+            }
+          }
+        }
+      }
+
       const branchForId = patientData.branch.name || patientData.branch.id || 'KPHB';
-      const regId = patientData.patientId && patientData.regID ? patientData.regID : await generateRegistrationId(branchForId);
+      regId = regId || await generateRegistrationId(branchForId);
 
       const appointmentData = {
-        patientId: auth.currentUser?.uid || 'WALKIN_USER',
+        patientId: finalPatientId || auth.currentUser?.uid || 'WALKIN_USER',
         patientName: patientData.patientName,
         phone: patientData.phone,
         email: patientData.email,
@@ -957,42 +1022,60 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
         pendingAmount: patientData.pendingAmount || 0
       };
 
-      // 1. Create Patient Walk-in record
-      const patientDoc = await addDoc(collection(db, 'patients'), {
-        fullName: patientData.patientName,
-        phone: patientData.phone,
-        email: patientData.email,
-        source: patientData.source,
-        modeOfConsultation: patientData.modeOfConsultation || 'In-Clinic',
-        complaint: patientData.subject,
-        doctor: patientData.doctor.name,
-        appointmentDate: dateSlash,
-        appointmentTime: patientData.timeSlot,
-        patientPhoto: '',
-        branchId: patientData.branch.id,
-        branchName: patientData.branch.name,
-        registeredBy: userData?.name || 'Reception',
-        status: 'waiting',
-        paymentStatus: 'pending',
-        registrationId: regId,
-        rewardPoints: 0,
-        createdAt: serverTimestamp(),
-        queueOrder: nextQueueOrder,
-        pendingAmount: patientData.pendingAmount || 0
-      });
+      // 1. Create OR Update Patient Walk-in record
+      let patientDocId = finalPatientId;
+      
+      if (!patientDocId) {
+        // Create NEW patient
+        const patientDoc = await addDoc(collection(db, 'patients'), {
+          fullName: patientData.patientName,
+          phone: patientData.phone,
+          email: patientData.email,
+          source: patientData.source,
+          modeOfConsultation: patientData.modeOfConsultation || 'In-Clinic',
+          complaint: patientData.subject,
+          doctor: patientData.doctor.name,
+          appointmentDate: dateSlash,
+          appointmentTime: patientData.timeSlot,
+          patientPhoto: '',
+          branchId: patientData.branch.id,
+          branchName: patientData.branch.name,
+          registeredBy: userData?.name || 'Reception',
+          status: 'waiting',
+          paymentStatus: 'pending',
+          registrationId: regId,
+          rewardPoints: 0,
+          createdAt: serverTimestamp(),
+          queueOrder: nextQueueOrder,
+          pendingAmount: patientData.pendingAmount || 0
+        });
+        patientDocId = patientDoc.id;
+      } else {
+        // Update EXISTING patient
+        await updateDoc(doc(db, 'patients', patientDocId), {
+          appointmentDate: dateSlash,
+          appointmentTime: patientData.timeSlot,
+          doctor: patientData.doctor.name,
+          branchId: patientData.branch.id,
+          branchName: patientData.branch.name,
+          modeOfConsultation: patientData.modeOfConsultation || 'In-Clinic',
+          status: 'waiting',
+          paymentStatus: 'pending'
+        });
+      }
 
-      // Override patientId with the newly created walk-in patient ID
-      appointmentData.patientId = patientDoc.id;
+      // Override patientId with the resolved patient ID
+      appointmentData.patientId = patientDocId;
 
       // 2. Register in appointments collection
       const apptDoc = await addDoc(collection(db, 'appointments'), appointmentData);
 
       // 3. Link appointmentId back to patients document
-      await updateDoc(doc(db, 'patients', patientDoc.id), {
+      await updateDoc(doc(db, 'patients', patientDocId), {
         appointmentId: apptDoc.id
       });
 
-      setCreatedPatientId(patientDoc.id);
+      setCreatedPatientId(patientDocId);
       setCreatedAppointmentId(apptDoc.id);
 
       // Trigger high-fidelity push notifications (Wrapped in try/catch in case helpers fail)
@@ -1150,7 +1233,7 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
         if (!snapshot.empty) {
           const targetDoc = snapshot.docs[0];
           await updateDoc(doc(db, 'monthly_targets', targetDoc.id), {
-            reached: (targetDoc.data().reached || 0) + 1
+            reached: (targetDoc.data().reached || 0) + Number(amount || 0)
           });
         }
       }
@@ -1449,7 +1532,7 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
                     mode="date"
                     display="default"
                     minimumDate={new Date()}
-                    maximumDate={new Date(new Date().getTime() + 30 * 24 * 60 * 60 * 1000)}
+                    maximumDate={new Date(new Date().getFullYear(), 11, 31)}
                     onValueChange={(event, selectedDate) => {
                       setShowDatePicker(false);
                       if (selectedDate) {
@@ -1601,7 +1684,8 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
                       style={[
                         styles.slotChip,
                         !slot.isAvailable && styles.slotDisabled,
-                        patientData.timeSlot === slot.time && styles.slotSelected
+                        patientData.timeSlot === slot.time && styles.slotSelected,
+                        slot.isFull && slot.isAvailable && { borderColor: COLORS.warning, borderWidth: 1.5 }
                       ]}
                       disabled={!slot.isAvailable}
                       onPress={() => setPatientData({ ...patientData, timeSlot: slot.time })}
@@ -1616,17 +1700,107 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
                       {slot.isAvailable ? (
                         <Text style={[
                           styles.sessionsLeftText,
-                          patientData.timeSlot === slot.time && styles.sessionsLeftTextSelected
+                          patientData.timeSlot === slot.time && styles.sessionsLeftTextSelected,
+                          slot.isFull && { color: COLORS.warning, fontWeight: '700' }
                         ]}>
-                          {`${slot.sessionsLeft} left`}
+                          {slot.isFull ? `+${slot.bookedCount - 2} Booked` : `${slot.sessionsLeft} left`}
                         </Text>
                       ) : slot.isBlockedByNoShow ? (
                         <View style={[styles.fullBadge, { backgroundColor: '#fee2e2' }]}><Text style={[styles.fullText, { color: '#ef4444' }]}>No Show</Text></View>
                       ) : (
-                        <View style={styles.fullBadge}><Text style={styles.fullText}>Full</Text></View>
+                        <View style={styles.fullBadge}><Text style={styles.fullText}>Passed</Text></View>
+                      )}
+                      {slot.isExtra && (
+                        <TouchableOpacity
+                          style={{
+                            position: 'absolute', top: -6, right: -6, backgroundColor: '#ef4444',
+                            borderRadius: 10, width: 20, height: 20, justifyContent: 'center', alignItems: 'center', zIndex: 10
+                          }}
+                          onPress={async () => {
+                            try {
+                              const targetBranch = normalizeBranchName(patientData.branch.name);
+                              const year = patientData.date.getFullYear();
+                              const month = String(patientData.date.getMonth() + 1).padStart(2, '0');
+                              const day = String(patientData.date.getDate()).padStart(2, '0');
+                              const dateString = `${year}-${month}-${day}`;
+
+                              const qExtra = query(
+                                collection(db, 'extra_slots'),
+                                where('doctorId', '==', patientData.doctor.id),
+                                where('dateString', '==', dateString)
+                              );
+                              const snap = await getDocs(qExtra);
+                              snap.forEach(d => {
+                                const dbBranch = normalizeBranchName(d.data().branchName || d.data().branchId);
+                                if (dbBranch === targetBranch) {
+                                  updateDoc(d.ref, { slots: arrayRemove(slot.time) });
+                                }
+                              });
+                            } catch (err) { console.error(err); }
+                          }}
+                        >
+                          <X size={12} color="#fff" />
+                        </TouchableOpacity>
                       )}
                     </TouchableOpacity>
                   ))}
+
+                  <TouchableOpacity
+                    style={[styles.slotChip, { backgroundColor: '#f0f9ff', borderColor: '#bae6fd', borderStyle: 'dashed' }]}
+                    onPress={async () => {
+                      let lastTime = '08:00 PM';
+                      if (availableSlots.length > 0) {
+                        lastTime = availableSlots[availableSlots.length - 1].time;
+                      }
+                      const match = lastTime.match(/(\d+):(\d+)\s*(AM|PM)/i);
+                      if (match) {
+                        let hours = parseInt(match[1], 10);
+                        const minutes = parseInt(match[2], 10);
+                        const ampm = match[3].toUpperCase();
+                        if (ampm === 'PM' && hours < 12) hours += 12;
+                        if (ampm === 'AM' && hours === 12) hours = 0;
+                        let totalMin = hours * 60 + minutes + 15;
+                        let newH = Math.floor(totalMin / 60) % 24;
+                        let newM = totalMin % 60;
+                        let newAmpm = newH >= 12 ? 'PM' : 'AM';
+                        let displayH = newH > 12 ? newH - 12 : (newH === 0 ? 12 : newH);
+                        const newSlot = `${displayH.toString().padStart(2, '0')}:${newM.toString().padStart(2, '0')} ${newAmpm}`;
+
+                        try {
+                          const targetBranch = normalizeBranchName(patientData.branch.name);
+                          const year = patientData.date.getFullYear();
+                          const month = String(patientData.date.getMonth() + 1).padStart(2, '0');
+                          const day = String(patientData.date.getDate()).padStart(2, '0');
+                          const dateString = `${year}-${month}-${day}`;
+
+                          const qExtra = query(
+                            collection(db, 'extra_slots'),
+                            where('doctorId', '==', patientData.doctor.id),
+                            where('dateString', '==', dateString)
+                          );
+                          const snap = await getDocs(qExtra);
+                          let docRefToUpdate = null;
+                          snap.forEach(d => {
+                            const dbBranch = normalizeBranchName(d.data().branchName || d.data().branchId);
+                            if (dbBranch === targetBranch) docRefToUpdate = d.ref;
+                          });
+
+                          if (docRefToUpdate) {
+                            await updateDoc(docRefToUpdate, { slots: arrayUnion(newSlot) });
+                          } else {
+                            await addDoc(collection(db, 'extra_slots'), {
+                              doctorId: patientData.doctor.id,
+                              branchName: targetBranch,
+                              dateString: dateString,
+                              slots: [newSlot]
+                            });
+                          }
+                        } catch (e) { console.error(e); }
+                      }
+                    }}
+                  >
+                    <Text style={[styles.slotText, { color: '#0284c7' }]}>+ Add Slot</Text>
+                  </TouchableOpacity>
                 </View>
               )}
             </View>

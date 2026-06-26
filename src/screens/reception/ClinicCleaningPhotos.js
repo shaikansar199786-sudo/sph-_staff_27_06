@@ -4,7 +4,7 @@ import { Text, Surface, ActivityIndicator } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../context/AuthContext';
 import { db, storage } from '../../firebase';
-import { collection, addDoc, serverTimestamp, query, where, getDocs } from 'firebase/firestore';
+import { collection, addDoc, serverTimestamp, query, where, getDocs, updateDoc, doc, getDoc } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { Camera, Upload, AlertCircle, CheckCircle2, ChevronRight, ArrowLeft, Image as ImageIcon, Calendar, X, Building2 } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -36,13 +36,40 @@ const ClinicCleaningPhotos = ({ navigation }) => {
   const [cleaningData, setCleaningData] = useState([]);
   const [loadingReports, setLoadingReports] = useState(false);
   const [branches, setBranches] = useState([]);
-
-  const isThursday = new Date().getDay() === 4;
+  const [overrideBranchId, setOverrideBranchId] = useState(null);
+  const [showOverridePicker, setShowOverridePicker] = useState(false);
+  const [overrideDate, setOverrideDate] = useState(new Date());
 
   const getTodayStr = () => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   };
+
+  const todayS = getTodayStr();
+  const [branchMandatoryDate, setBranchMandatoryDate] = useState(null);
+  
+  const effectiveMandatoryDate = branchMandatoryDate || userData?.mandatoryCleaningDate;
+  const isMandatoryDay = effectiveMandatoryDate === todayS || (!effectiveMandatoryDate && new Date().getDay() === 4);
+
+  useEffect(() => {
+    if (userData?.role !== 'hr' && userData?.branchId) {
+      const fetchBranchData = async () => {
+        try {
+          const docSnap = await getDoc(doc(db, 'users', userData.branchId));
+          if (docSnap.exists() && docSnap.data().mandatoryCleaningDate) {
+            setBranchMandatoryDate(docSnap.data().mandatoryCleaningDate);
+          } else {
+            const q = query(collection(db, 'users'), where('role', '==', 'branch'), where('name', '==', userData.branchName));
+            const snap = await getDocs(q);
+            if (!snap.empty && snap.docs[0].data().mandatoryCleaningDate) {
+              setBranchMandatoryDate(snap.docs[0].data().mandatoryCleaningDate);
+            }
+          }
+        } catch(e) { console.error(e); }
+      };
+      fetchBranchData();
+    }
+  }, [userData?.branchId, userData?.branchName, userData?.role]);
 
   useEffect(() => {
     if (userData?.role === 'hr') {
@@ -91,6 +118,10 @@ const ClinicCleaningPhotos = ({ navigation }) => {
   }, [activeTab, viewDate]);
 
   const pickImage = async (useCamera = false) => {
+    if (!isMandatoryDay) {
+      Alert.alert('Upload Blocked', 'You can only upload photos on your assigned mandatory day. Please contact HR for an exception.');
+      return;
+    }
     try {
       let result;
       if (useCamera) {
@@ -140,8 +171,14 @@ const ClinicCleaningPhotos = ({ navigation }) => {
       const uploadedUrls = [];
 
       for (const photo of selectedPhotos) {
-        const response = await fetch(photo.uri);
-        const blob = await response.blob();
+        const blob = await new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.onload = function() { resolve(xhr.response); };
+          xhr.onerror = function(e) { console.log(e); reject(new TypeError("Network request failed")); };
+          xhr.responseType = "blob";
+          xhr.open("GET", photo.uri, true);
+          xhr.send(null);
+        });
         
         const ext = photo.uri.split('.').pop() || 'jpg';
         const fileName = `${Date.now()}_${Math.random().toString(36).substring(7)}.${ext}`;
@@ -183,23 +220,44 @@ const ClinicCleaningPhotos = ({ navigation }) => {
     }
   };
 
+  const handleOverrideDate = async (event, date) => {
+    setShowOverridePicker(false);
+    if (event.type === 'set' && date && overrideBranchId) {
+      const dateStr = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+      try {
+        await updateDoc(doc(db, 'users', overrideBranchId), { mandatoryCleaningDate: dateStr });
+        setBranches(prev => prev.map(b => b.id === overrideBranchId ? { ...b, mandatoryCleaningDate: dateStr } : b));
+        Alert.alert("Success", "Mandatory cleaning date updated for this branch.");
+      } catch (err) {
+        console.error(err);
+        Alert.alert("Error", "Could not update date.");
+      }
+    }
+    setOverrideBranchId(null);
+  };
+
   // Render logic for HR view
   const renderHRView = () => {
     const isViewThursday = viewDate.getDay() === 4;
+    const viewDateStr = `${viewDate.getFullYear()}-${String(viewDate.getMonth() + 1).padStart(2, '0')}-${String(viewDate.getDate()).padStart(2, '0')}`;
     
     const branchStatus = branches.map(b => {
-      const branchNameNormalized = b.name.toLowerCase().replace(/\s*branch\s*/i, '').trim();
+      const branchNameNormalized = String(b.name || '').toLowerCase().replace(/\s*branch\s*/i, '').trim();
       const uploads = cleaningData.filter(d => 
         (d.branchId === b.id) || 
-        (d.branchName && d.branchName.toLowerCase().replace(/\s*branch\s*/i, '').trim() === branchNameNormalized)
+        (d.branchName && String(d.branchName).toLowerCase().replace(/\s*branch\s*/i, '').trim() === branchNameNormalized)
       );
       
       const allPhotos = uploads.reduce((acc, curr) => [...acc, ...(curr.photoUrls || [])], []);
+      const isCustomMandatory = b.mandatoryCleaningDate === viewDateStr;
+      const isBranchMandatory = isCustomMandatory || (!b.mandatoryCleaningDate && viewDate.getDay() === 4);
       
       return {
+        id: b.id,
         branchName: b.name,
         uploadedCount: allPhotos.length,
         photos: allPhotos,
+        isMandatory: isBranchMandatory
       };
     });
 
@@ -216,8 +274,9 @@ const ClinicCleaningPhotos = ({ navigation }) => {
               value={viewDate}
               mode="date"
               display="default"
-              onValueChange={(date) => {
-                if (date) setViewDate(date);
+              onValueChange={(event, date) => {
+                setShowViewDatePicker(false);
+                if (event.type === 'set' && date) setViewDate(date);
               }}
               onDismiss={() => setShowViewDatePicker(false)}
             />
@@ -231,14 +290,30 @@ const ClinicCleaningPhotos = ({ navigation }) => {
           </View>
         )}
 
+        {showOverridePicker && (
+          <DateTimePicker
+            value={overrideDate}
+            mode="date"
+            display="default"
+            onValueChange={handleOverrideDate}
+            onDismiss={() => { setShowOverridePicker(false); setOverrideBranchId(null); }}
+          />
+        )}
+
         {loadingReports ? (
           <ActivityIndicator color={COLORS.primary} size="large" style={{ marginTop: 40 }} />
         ) : (
           branchStatus.map((status, idx) => (
-            <Surface key={idx} style={[styles.reportCard, { borderLeftWidth: 4, borderLeftColor: status.uploadedCount > 0 ? COLORS.success : (isViewThursday ? COLORS.error : '#f59e0b') }]}>
+            <Surface key={idx} style={[styles.reportCard, { borderLeftWidth: 4, borderLeftColor: status.uploadedCount > 0 ? COLORS.success : (status.isMandatory ? COLORS.error : '#f59e0b') }]}>
               <View style={styles.reportHeader}>
                 <Building2 size={20} color={COLORS.secondary} style={{ marginRight: 8 }} />
                 <Text style={styles.reportBranchName}>{status.branchName}</Text>
+                <TouchableOpacity 
+                  style={{ marginRight: 10, paddingHorizontal: 8, paddingVertical: 4, backgroundColor: '#f1f5f9', borderRadius: 6 }}
+                  onPress={() => { setOverrideBranchId(status.id); setOverrideDate(viewDate); setShowOverridePicker(true); }}
+                >
+                  <Text style={{ fontSize: 11, color: COLORS.secondary, fontWeight: '700' }}>Change Date</Text>
+                </TouchableOpacity>
                 {status.uploadedCount > 0 ? (
                   <View style={styles.badgeSuccess}><Text style={styles.badgeSuccessText}>{status.uploadedCount} Photos</Text></View>
                 ) : (
@@ -312,23 +387,25 @@ const ClinicCleaningPhotos = ({ navigation }) => {
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {activeTab === 'submit' && userData?.role !== 'hr' && (
           <Surface style={styles.card}>
-            {isThursday ? (
+            {(() => {
+              return isMandatoryDay ? (
               <View style={[styles.infoBox, { backgroundColor: '#eff6ff', borderColor: '#bfdbfe' }]}>
                 <AlertCircle size={20} color="#1d4ed8" style={{ marginTop: 2 }} />
                 <View style={{ flex: 1, marginLeft: 10 }}>
-                  <Text style={[styles.infoTitle, { color: '#1d4ed8' }]}>Mandatory Thursday Upload</Text>
+                  <Text style={[styles.infoTitle, { color: '#1d4ed8' }]}>Mandatory Upload Today</Text>
                   <Text style={[styles.infoText, { color: '#1e3a8a' }]}>Please ensure the clinic is completely clean and upload clear photos. HR will review these.</Text>
                 </View>
               </View>
             ) : (
-              <View style={[styles.infoBox, { backgroundColor: '#f8fafc', borderColor: COLORS.border }]}>
-                <AlertCircle size={20} color={COLORS.muted} style={{ marginTop: 2 }} />
+              <View style={[styles.infoBox, { backgroundColor: '#fee2e2', borderColor: '#fca5a5' }]}>
+                <AlertCircle size={20} color="#b91c1c" style={{ marginTop: 2 }} />
                 <View style={{ flex: 1, marginLeft: 10 }}>
-                  <Text style={[styles.infoTitle, { color: COLORS.text }]}>Cleaning Upload</Text>
-                  <Text style={[styles.infoText, { color: COLORS.muted }]}>Mandatory on Thursdays, but you can upload anytime.</Text>
+                  <Text style={[styles.infoTitle, { color: '#b91c1c' }]}>Upload Not Allowed Today</Text>
+                  <Text style={[styles.infoText, { color: '#7f1d1d' }]}>You can only upload photos on your assigned mandatory day unless HR updates your schedule.</Text>
                 </View>
               </View>
-            )}
+            );
+            })()}
 
             {successMsg ? (
               <View style={styles.successBox}>
@@ -337,40 +414,44 @@ const ClinicCleaningPhotos = ({ navigation }) => {
               </View>
             ) : null}
 
-            <Text style={styles.sectionTitle}>Select Photos</Text>
-            <View style={styles.photoGrid}>
-              {selectedPhotos.map((photo, idx) => (
-                <View key={idx} style={styles.photoContainer}>
-                  <Image source={{ uri: photo.uri }} style={styles.photoPreview} />
-                  <TouchableOpacity style={styles.removeBtn} onPress={() => removePhoto(idx)}>
-                    <X size={14} color="#fff" />
+            {isMandatoryDay && (
+              <>
+                <Text style={styles.sectionTitle}>Select Photos</Text>
+                <View style={styles.photoGrid}>
+                  {selectedPhotos.map((photo, idx) => (
+                    <View key={idx} style={styles.photoContainer}>
+                      <Image source={{ uri: photo.uri }} style={styles.photoPreview} />
+                      <TouchableOpacity style={styles.removeBtn} onPress={() => removePhoto(idx)}>
+                        <X size={14} color="#fff" />
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                  
+                  <TouchableOpacity style={styles.addPhotoBtn} onPress={() => pickImage(false)}>
+                    <ImageIcon size={24} color={COLORS.primary} />
+                    <Text style={styles.addPhotoText}>Gallery</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity style={styles.addPhotoBtn} onPress={() => pickImage(true)}>
+                    <Camera size={24} color={COLORS.primary} />
+                    <Text style={styles.addPhotoText}>Camera</Text>
                   </TouchableOpacity>
                 </View>
-              ))}
-              
-              <TouchableOpacity style={styles.addPhotoBtn} onPress={() => pickImage(false)}>
-                <ImageIcon size={24} color={COLORS.primary} />
-                <Text style={styles.addPhotoText}>Gallery</Text>
-              </TouchableOpacity>
 
-              <TouchableOpacity style={styles.addPhotoBtn} onPress={() => pickImage(true)}>
-                <Camera size={24} color={COLORS.primary} />
-                <Text style={styles.addPhotoText}>Camera</Text>
-              </TouchableOpacity>
-            </View>
-
-            <TouchableOpacity 
-              style={[styles.submitBtn, (uploading || selectedPhotos.length === 0) && { opacity: 0.6 }]} 
-              onPress={handleUpload} 
-              disabled={uploading || selectedPhotos.length === 0}
-            >
-              {uploading ? <ActivityIndicator color="#fff" size="small" /> : (
-                <>
-                  <Upload size={18} color="#fff" />
-                  <Text style={styles.submitBtnText}>Upload {selectedPhotos.length} Photos</Text>
-                </>
-              )}
-            </TouchableOpacity>
+                <TouchableOpacity 
+                  style={[styles.submitBtn, (uploading || selectedPhotos.length === 0) && { opacity: 0.6 }]} 
+                  onPress={handleUpload} 
+                  disabled={uploading || selectedPhotos.length === 0}
+                >
+                  {uploading ? <ActivityIndicator color="#fff" size="small" /> : (
+                    <>
+                      <Upload size={18} color="#fff" />
+                      <Text style={styles.submitBtnText}>Upload {selectedPhotos.length} Photos</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              </>
+            )}
           </Surface>
         )}
 
@@ -388,8 +469,9 @@ const ClinicCleaningPhotos = ({ navigation }) => {
                     value={viewDate}
                     mode="date"
                     display="default"
-                    onValueChange={(date) => {
-                      if (date) setViewDate(date);
+                    onValueChange={(event, date) => {
+                      setShowViewDatePicker(false);
+                      if (event.type === 'set' && date) setViewDate(date);
                     }}
                     onDismiss={() => setShowViewDatePicker(false)}
                   />
