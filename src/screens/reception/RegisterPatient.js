@@ -189,7 +189,7 @@ const RegisterPatient = ({ route, navigation, setActiveTab }) => {
   const initialPatientData = {
     fullName: '',
     patientName: '',
-    regID: 'RK/Dilshuknagar/0001',
+    regID: '',
     phone: '',
     email: '',
     source: '',
@@ -2355,3 +2355,4 @@ const styles = StyleSheet.create({
 });
 
 export default RegisterPatient;
+

@@ -727,16 +727,88 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
     try {
       const today = new Date();
       const monthKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+      const year = today.getFullYear();
+      const month = today.getMonth() + 1;
 
       const targetsRef = collection(db, 'monthly_targets');
       const qTarget = query(targetsRef, where('month', '==', monthKey), where('branchId', '==', userData.branchId));
+
+      let u1, u3;
 
       const unsubscribeTarget = onSnapshot(qTarget, (snapshot) => {
         if (!snapshot.empty) {
           const targetData = snapshot.docs[0].data();
           setMonthlyTarget(targetData.target);
-          // Read reached directly from Firestore (set by admin)
-          setTargetReached(targetData.reached || 0);
+          
+          const branchId = userData.branchId;
+          const branchName = userData.branchName;
+
+          // Start dynamic Grand Total calculation identical to Admin
+          const parseD = (raw) => {
+            if (!raw) return null;
+            if (raw.toDate) return raw.toDate();
+            if (raw.seconds) return new Date(raw.seconds * 1000);
+            const d = new Date(raw); return isNaN(d.getTime()) ? null : d;
+          };
+          const matchesYM = (dateVal) => {
+            const d = parseD(dateVal);
+            if (!d) return false;
+            return d.getFullYear() === year && (d.getMonth() + 1) === month;
+          };
+          const isBranchMatchHelper = (itemBranchId, itemBranchName) => {
+            if (!branchId || branchId === 'all') return true;
+            const normalize = (val) => {
+              if (!val) return '';
+              const str = val.toLowerCase().trim();
+              if (str.includes('kphb')) return 'kphb';
+              if (str.includes('chnr') || str.includes('chandanagar') || str.includes('chandnagar')) return 'chandnagar';
+              if (str.includes('dsnr') || str.includes('dilsukhnagar') || str.includes('dilshuknagar')) return 'dilshuknagar';
+              if (str.includes('nallagandla')) return 'nallagandla';
+              return str.replace(/\s*branch\s*/i, '').trim();
+            };
+            const n1 = normalize(itemBranchId);
+            const n2 = normalize(itemBranchName);
+            const n3 = normalize(branchId);
+            const n4 = normalize(branchName);
+            return n1 === n3 || n1 === n4 || n2 === n3 || n2 === n4 || itemBranchId === branchId || itemBranchName === branchName;
+          };
+          const getExactAmt = (p) => {
+            if (p.paymentAmount !== undefined && p.paymentAmount !== null && p.paymentAmount !== '') return Number(p.paymentAmount);
+            if (p.amountPaid !== undefined && p.amountPaid !== null && p.amountPaid !== '') return Number(p.amountPaid);
+            if (p.itemsPaid?.consultation !== undefined) return Number(p.itemsPaid.consultation);
+            return 0;
+          };
+
+          let pts = [], txs = [];
+          const recalc = () => {
+            const allRecords = [];
+            pts.forEach(p => {
+              if (p.paymentStatus === 'paid') allRecords.push({ id: p.id, ...p });
+            });
+
+            const paidRecs = allRecords.filter(p => {
+              if (!isBranchMatchHelper(p.branchId, p.branchName || p.branch)) return false;
+              if (!matchesYM(p.paymentCollectedAt || p.appointmentDate || p.createdAt || p.date)) return false;
+              const isCons = (!p.itemsPaid || p.itemsPaid.consultation > 0 || (p.itemsPaid.consultation === undefined && p.itemsPaid.medicine === undefined));
+              if (!isCons) return false;
+              return true;
+            });
+
+            const consFees = paidRecs.reduce((sum, p) => sum + (p.itemsPaid?.consultation !== undefined ? Number(p.itemsPaid.consultation) : getExactAmt(p)), 0);
+            const medFees = paidRecs.reduce((sum, p) => sum + (Number(p.itemsPaid?.medicine) || 0), 0);
+            
+            const pharmTotal = txs.filter(t => t.type !== 'consultation' && isBranchMatchHelper(t.branchId, t.branchName || t.branch) && matchesYM(t.timestamp))
+                                  .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+            
+            setTargetReached(consFees + medFees + pharmTotal);
+          };
+
+          if(u1) u1();
+          if(u3) u3();
+          
+          u1 = onSnapshot(collection(db, 'allpatients'), s => { pts = s.docs.map(d => ({ id: d.id, ...d.data() })); recalc(); });
+          u3 = onSnapshot(collection(db, 'alltransactions'), s => { txs = s.docs.map(d => ({ id: d.id, ...d.data() })); recalc(); });
+
         } else {
           setMonthlyTarget(null);
           setTargetReached(0);
@@ -747,6 +819,8 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
 
       return () => {
         unsubscribeTarget();
+        if(u1) u1();
+        if(u3) u3();
       };
     } catch (error) {
       console.error('Error setting up monthly target listener:', error);
@@ -1166,7 +1240,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
       setHrAnalyticsLoading(false);
     });
 
-    const transQ = query(collection(db, 'transactions'), limit(1000));
+    const transQ = query(collection(db, 'alltransactions'), limit(1000));
     const unsubTrans = onSnapshot(transQ, (snap) => {
       const transList = [];
       snap.forEach(d => {
@@ -1178,7 +1252,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
     });
 
     const apptsQ = query(
-      collection(db, 'appointments'),
+      collection(db, 'dummy_empty_collection'),
       where('status', 'in', ['confirmed', 'pending', 'waiting'])
     );
     const unsubAppts = onSnapshot(apptsQ, (snap) => {
@@ -1192,7 +1266,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
     });
 
     const patientsQ = query(
-      collection(db, 'patients'),
+      collection(db, 'allpatients'),
       where('status', 'in', ['waiting', 'pending', 'in-consultation'])
     );
     const unsubPatients = onSnapshot(patientsQ, (snap) => {
@@ -1343,7 +1417,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
     let yDashDate = null;
 
     if (userData.role === 'doctor') {
-      const qPatients = query(collection(db, 'patients'), where('status', 'in', ['booked', 'waiting', 'in-consultation', 'completed', 'done']), where('appointmentDate', '==', targetSlashDate));
+      const qPatients = query(collection(db, 'allpatients'), where('status', 'in', ['booked', 'waiting', 'in-consultation', 'completed', 'done']), where('appointmentDate', '==', targetSlashDate));
       unsubPatientsToday = onSnapshot(qPatients, (snap) => {
         const list = [];
         const docNorm = normalizeDoctorName(userData.name || '');
@@ -1352,7 +1426,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
           const patDocNorm = normalizeDoctorName(p.doctor || '');
           if (patDocNorm && docNorm && (patDocNorm.includes(docNorm) || docNorm.includes(patDocNorm))) {
             if (p.status === 'booked' && p.paymentStatus !== 'paid') return;
-            list.push({ id: doc.id, ...p, _type: 'walkin', firestoreCollection: 'patients' });
+            list.push({ id: doc.id, ...p, _type: 'walkin', firestoreCollection: 'allpatients' });
           }
         });
         latestWalkinsToday = list;
@@ -1360,7 +1434,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
       });
 
       if (ySlashDate) {
-        const qPatientsYest = query(collection(db, 'patients'), where('status', 'in', ['booked', 'waiting', 'in-consultation', 'completed', 'done']), where('appointmentDate', '==', ySlashDate));
+        const qPatientsYest = query(collection(db, 'allpatients'), where('status', 'in', ['booked', 'waiting', 'in-consultation', 'completed', 'done']), where('appointmentDate', '==', ySlashDate));
         unsubPatientsYest = onSnapshot(qPatientsYest, (snap) => {
           const list = [];
           const docNorm = normalizeDoctorName(userData.name || '');
@@ -1369,7 +1443,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
             const patDocNorm = normalizeDoctorName(p.doctor || '');
             if (patDocNorm && docNorm && (patDocNorm.includes(docNorm) || docNorm.includes(patDocNorm))) {
               if (p.status === 'booked' && p.paymentStatus !== 'paid') return;
-              list.push({ id: doc.id, ...p, _type: 'walkin', firestoreCollection: 'patients' });
+              list.push({ id: doc.id, ...p, _type: 'walkin', firestoreCollection: 'allpatients' });
             }
           });
           latestWalkinsYest = list;
@@ -1377,7 +1451,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
         });
       }
 
-      const qAppts = query(collection(db, 'appointments'), where('status', 'in', ['pending', 'booked', 'confirmed', 'in-consultation', 'completed', 'done']), where('dateString', '==', targetDashDate));
+      const qAppts = query(collection(db, 'dummy_empty_collection'), where('status', 'in', ['pending', 'booked', 'confirmed', 'in-consultation', 'completed', 'done']), where('dateString', '==', targetDashDate));
       unsubApptsToday = onSnapshot(qAppts, (snap) => {
         const list = [];
         const docNorm = normalizeDoctorName(userData.name || '');
@@ -1400,7 +1474,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
       });
 
       if (yDashDate) {
-        const qApptsYest = query(collection(db, 'appointments'), where('status', 'in', ['pending', 'booked', 'confirmed', 'in-consultation', 'completed', 'done']), where('dateString', '==', yDashDate));
+        const qApptsYest = query(collection(db, 'dummy_empty_collection'), where('status', 'in', ['pending', 'booked', 'confirmed', 'in-consultation', 'completed', 'done']), where('dateString', '==', yDashDate));
         unsubApptsYest = onSnapshot(qApptsYest, (snap) => {
           const list = [];
           const docNorm = normalizeDoctorName(userData.name || '');
@@ -1452,33 +1526,33 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
         return branchNames.includes(id) || branchNames.includes(name) || branchNames.includes(id.trim()) || branchNames.includes(name.trim());
       };
 
-      const qPatients = query(collection(db, 'patients'), where('appointmentDate', '==', targetSlashDate));
+      const qPatients = query(collection(db, 'allpatients'), where('appointmentDate', '==', targetSlashDate));
       unsubPatientsToday = onSnapshot(qPatients, (snap) => {
         const list = [];
         snap.forEach(doc => { 
           const data = doc.data();
           if (!isBranchMatch(data)) return;
-          list.push({ id: doc.id, ...data, _type: 'walkin', firestoreCollection: 'patients' }); 
+          list.push({ id: doc.id, ...data, _type: 'walkin', firestoreCollection: 'allpatients' }); 
         });
         latestWalkinsToday = list;
         combineAndSet();
       });
 
       if (ySlashDate) {
-        const qPatientsYest = query(collection(db, 'patients'), where('appointmentDate', '==', ySlashDate));
+        const qPatientsYest = query(collection(db, 'allpatients'), where('appointmentDate', '==', ySlashDate));
         unsubPatientsYest = onSnapshot(qPatientsYest, (snap) => {
           const list = [];
           snap.forEach(doc => { 
             const data = doc.data();
             if (!isBranchMatch(data)) return;
-            list.push({ id: doc.id, ...data, _type: 'walkin', firestoreCollection: 'patients' }); 
+            list.push({ id: doc.id, ...data, _type: 'walkin', firestoreCollection: 'allpatients' }); 
           });
           latestWalkinsYest = list;
           combineAndSet();
         });
       }
 
-      const qAppts = query(collection(db, 'appointments'), where('dateString', '==', targetDashDate));
+      const qAppts = query(collection(db, 'dummy_empty_collection'), where('dateString', '==', targetDashDate));
       unsubApptsToday = onSnapshot(qAppts, (snap) => {
         const list = [];
         snap.forEach(doc => {
@@ -1497,7 +1571,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
       });
 
       if (yDashDate) {
-        const qApptsYest = query(collection(db, 'appointments'), where('dateString', '==', yDashDate));
+        const qApptsYest = query(collection(db, 'dummy_empty_collection'), where('dateString', '==', yDashDate));
         unsubApptsYest = onSnapshot(qApptsYest, (snap) => {
           const list = [];
           snap.forEach(doc => {
@@ -1629,7 +1703,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
 
     // Background execution
     try {
-      const collectionName = type === 'online' ? 'appointments' : 'patients';
+      const collectionName = 'allpatients'; // Fallback logic is handled inside if needed, but 'type' is passed.
       const patientRef = doc(db, collectionName, patientId);
       await updateDoc(patientRef, {
         status: 'in-consultation',
@@ -1643,7 +1717,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
   const handleApproveMedicineDiscount = async (patientId, requestedAmount) => {
     try {
       const patient = todayPatientsFiltered.find(p => p.id === patientId);
-      const collectionName = patient?._type === 'online' ? 'appointments' : 'patients';
+      const collectionName = patient?.firestoreCollection || (patient?._type === 'online' ? 'appointments' : 'patients');
       const docRef = doc(db, collectionName, patientId);
 
       await updateDoc(docRef, {
@@ -1661,7 +1735,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
   const handleRejectMedicineDiscount = async (patientId) => {
     try {
       const patient = todayPatientsFiltered.find(p => p.id === patientId);
-      const collectionName = patient?._type === 'online' ? 'appointments' : 'patients';
+      const collectionName = patient?.firestoreCollection || (patient?._type === 'online' ? 'appointments' : 'patients');
       const docRef = doc(db, collectionName, patientId);
 
       await updateDoc(docRef, {
@@ -1835,7 +1909,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
 
       // Log immediate transaction for counter leg
       if (isSplit && Number(splitDetails.counterAmount) > 0) {
-        await addDoc(collection(db, 'transactions'), {
+        await addDoc(collection(db, 'alltransactions'), {
           type: includeMedicine ? 'medicine' : 'consultation',
           patientId: selectedPatientForPayment.id,
           patientName: selectedPatientForPayment.fullName || selectedPatientForPayment.patientName || 'Walk-in Patient',
@@ -1862,7 +1936,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
         const cleanPhone = (selectedPatientForPayment.phone || '').replace(/\D/g, '').slice(-10);
         let patientUid = selectedPatientForPayment.patientId || null;
         if (!patientUid && cleanPhone) {
-          const qPatients = query(collection(db, 'patients'), where('phone', '==', cleanPhone));
+          const qPatients = query(collection(db, 'allpatients'), where('phone', '==', cleanPhone));
           const snapPatients = await getDocs(qPatients);
           if (!snapPatients.empty) {
             patientUid = snapPatients.docs[0].id;
@@ -1884,7 +1958,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
             createdAt: serverTimestamp()
           });
 
-          const patientSnap = await getDoc(doc(db, 'patients', patientUid));
+          const patientSnap = await getDoc(doc(db, 'allpatients', patientUid));
           if (patientSnap.exists()) {
             const token = patientSnap.data().expoPushToken;
             if (token) {
@@ -2079,7 +2153,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
 
             // 2. Log immediate transaction for counter leg
             if (counterAmt > 0) {
-              await addDoc(collection(db, 'transactions'), {
+              await addDoc(collection(db, 'alltransactions'), {
                 type: includeMedicine ? 'medicine' : 'consultation',
                 patientId: selectedPatientForPayment.id,
                 patientName: selectedPatientForPayment.fullName || selectedPatientForPayment.patientName || 'Walk-in Patient',
@@ -2099,7 +2173,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
               const cleanPhone = (selectedPatientForPayment.phone || '').replace(/\D/g, '').slice(-10);
               let patientUid = selectedPatientForPayment.patientId || null;
               if (!patientUid && cleanPhone) {
-                const qPatients = query(collection(db, 'patients'), where('phone', '==', cleanPhone));
+                const qPatients = query(collection(db, 'allpatients'), where('phone', '==', cleanPhone));
                 const snapPatients = await getDocs(qPatients);
                 if (!snapPatients.empty) {
                   patientUid = snapPatients.docs[0].id;
@@ -2117,7 +2191,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
                   createdAt: serverTimestamp()
                 });
 
-                const patientSnap = await getDoc(doc(db, 'patients', patientUid));
+                const patientSnap = await getDoc(doc(db, 'allpatients', patientUid));
                 if (patientSnap.exists()) {
                   const token = patientSnap.data().expoPushToken;
                   if (token) {
@@ -2268,13 +2342,13 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
           let patientDocRef = null;
 
           if (patientUid && patientUid !== 'WALKIN_USER') {
-            patientDocRef = doc(db, 'patients', patientUid);
+            patientDocRef = doc(db, 'allpatients', patientUid);
           } else if (cleanPhone) {
             // Find patient document by phone number
-            const qPatients = query(collection(db, 'patients'), where('phone', '==', cleanPhone));
+            const qPatients = query(collection(db, 'allpatients'), where('phone', '==', cleanPhone));
             const snapPatients = await getDocs(qPatients);
             if (!snapPatients.empty) {
-              patientDocRef = doc(db, 'patients', snapPatients.docs[0].id);
+              patientDocRef = doc(db, 'allpatients', snapPatients.docs[0].id);
               patientUid = snapPatients.docs[0].id;
             }
           }
@@ -2287,7 +2361,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
             });
           } else {
             // Create profile document in patients collection if not exists
-            const newPatientRef = await addDoc(collection(db, 'patients'), {
+            const newPatientRef = await addDoc(collection(db, 'allpatients'), {
               fullName: patientNameVal,
               phone: cleanPhone,
               rewardPoints: pointsEarned,
@@ -2331,7 +2405,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
       // Log revenue transaction
       if (usedMethod === 'split') {
         if (split1Amt > 0) {
-          await addDoc(collection(db, 'transactions'), {
+          await addDoc(collection(db, 'alltransactions'), {
             type: includeMedicine ? 'medicine' : 'consultation',
             patientId: selectedPatientForPayment.id,
             patientName: selectedPatientForPayment.fullName || selectedPatientForPayment.patientName || 'Walk-in Patient',
@@ -2346,7 +2420,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
           });
         }
         if (split2Amt > 0) {
-          await addDoc(collection(db, 'transactions'), {
+          await addDoc(collection(db, 'alltransactions'), {
             type: includeMedicine ? 'medicine' : 'consultation',
             patientId: selectedPatientForPayment.id,
             patientName: selectedPatientForPayment.fullName || selectedPatientForPayment.patientName || 'Walk-in Patient',
@@ -2361,7 +2435,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
           });
         }
       } else {
-        await addDoc(collection(db, 'transactions'), {
+        await addDoc(collection(db, 'alltransactions'), {
           type: includeMedicine ? 'medicine' : 'consultation',
           patientId: selectedPatientForPayment.id,
           patientName: selectedPatientForPayment.fullName || selectedPatientForPayment.patientName || 'Walk-in Patient',
@@ -2381,7 +2455,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
         const cleanPhone = (selectedPatientForPayment.phone || '').replace(/\D/g, '').slice(-10);
         const apptDate = selectedPatientForPayment.appointmentDate || '';
 
-        await addDoc(collection(db, 'patients'), {
+        await addDoc(collection(db, 'allpatients'), {
           fullName: selectedPatientForPayment.fullName || selectedPatientForPayment.patientName || 'Online Patient',
           phone: cleanPhone,
           email: selectedPatientForPayment.email || '',
@@ -2455,7 +2529,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
         let patientUid = selectedPatientForPayment.patientId || null;
 
         if (!patientUid && cleanPhone) {
-          const qPatients = query(collection(db, 'patients'), where('phone', '==', cleanPhone));
+          const qPatients = query(collection(db, 'allpatients'), where('phone', '==', cleanPhone));
           const snapPatients = await getDocs(qPatients);
           if (!snapPatients.empty) {
             patientUid = snapPatients.docs[0].id;
@@ -2481,7 +2555,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
 
           // Trigger Expo push notification if push token exists
           try {
-            const patientSnap = await getDoc(doc(db, 'patients', patientUid));
+            const patientSnap = await getDoc(doc(db, 'allpatients', patientUid));
             if (patientSnap.exists()) {
               const token = patientSnap.data().expoPushToken;
               if (token) {
@@ -2582,7 +2656,7 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
           style: "destructive",
           onPress: async () => {
             try {
-              const collectionName = patient._type === 'online' ? 'appointments' : 'patients';
+              const collectionName = patient?.firestoreCollection || (patient?._type === 'online' ? 'appointments' : 'patients');
               await deleteDoc(doc(db, collectionName, patient.id));
               alert('Appointment deleted successfully.');
             } catch (error) {
@@ -5456,3 +5530,8 @@ const styles = StyleSheet.create({
   }
 });
 export default Dashboard;
+
+
+
+
+

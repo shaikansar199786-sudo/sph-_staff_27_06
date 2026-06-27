@@ -138,8 +138,8 @@ const HRDashboard = ({ navigation, setActiveTab }) => {
     };
 
     // Use targeted Firestore queries (ISO and slash format) for efficiency
-    const qP = query(collection(db, 'patients'), where('appointmentDate', 'in', [todayISO, todaySlash]), limit(200));
-    const qA = query(collection(db, 'appointments'), where('dateString', 'in', [todayISO, todaySlash]), limit(200));
+    const qP = query(collection(db, 'allpatients'), where('appointmentDate', 'in', [todayISO, todaySlash]), limit(200));
+    const qA = query(collection(db, 'dummy_empty_collection'), where('dateString', 'in', [todayISO, todaySlash]), limit(200));
 
     let pats = [], appts = [];
     const merge = () => {
@@ -189,8 +189,8 @@ const HRDashboard = ({ navigation, setActiveTab }) => {
     const nextMo = String(new Date().getMonth() + 2).padStart(2, '0');
     const monthStart = `${yr}-${mo}-01`;
     const monthEnd = `${yr}-${nextMo}-01`;
-    const qP2 = query(collection(db, 'patients'), where('appointmentDate', '>=', monthStart), where('appointmentDate', '<', monthEnd), limit(500));
-    const qA2 = query(collection(db, 'appointments'), where('dateString', '>=', monthStart), where('dateString', '<', monthEnd), limit(500));
+    const qP2 = query(collection(db, 'allpatients'), where('appointmentDate', '>=', monthStart), where('appointmentDate', '<', monthEnd), limit(500));
+    const qA2 = query(collection(db, 'dummy_empty_collection'), where('dateString', '>=', monthStart), where('dateString', '<', monthEnd), limit(500));
     let pats2 = [], appts2 = [];
     const merge2 = () => {
       const all = [];

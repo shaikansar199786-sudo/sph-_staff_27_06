@@ -169,7 +169,7 @@ const TargetManagement = ({ navigation }) => {
 
     const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
     const qTrans = query(
-      collection(db, 'transactions'),
+      collection(db, 'alltransactions'),
       where('timestamp', '>=', startOfMonth)
     );
     const unsubscribeTrans = onSnapshot(qTrans, (transSnap) => {
@@ -589,3 +589,4 @@ const styles = StyleSheet.create({
 });
 
 export default TargetManagement;
+

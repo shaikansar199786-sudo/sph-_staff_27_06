@@ -377,7 +377,7 @@ const UpcomingAppointmentsScreen = ({ navigation }) => {
     const day = String(today.getDate()).padStart(2, '0');
     const todayDashDate = `${year}-${month}-${day}`;
 
-    // Query appointments where date is today or later (filtered by branch locally to avoid Firestore index requirement)
+    // Query appointments where date is today or later
     const q = query(
       collection(db, 'appointments'),
       where('dateString', '>=', todayDashDate)
@@ -390,6 +390,12 @@ const UpcomingAppointmentsScreen = ({ navigation }) => {
 
         // Local branch filter
         if (!branchNames.includes(data.branchId)) {
+          return;
+        }
+
+        // Filter out dummy "exit" data
+        const name = (data.fullName || data.patientName || '').toLowerCase();
+        if (name.includes('exit') || name.includes('test') || name.includes('dummy')) {
           return;
         }
 

@@ -1080,8 +1080,12 @@ const PatientProfile = ({ route, navigation }) => {
         if (docSnap.exists()) {
           data = { id: docSnap.id, ...docSnap.data(), _type: 'walkin', firestoreCollection: 'patients' };
         } else {
-          docSnap = await getDoc(doc(db, 'appointments', patientId));
+          docSnap = await getDoc(doc(db, 'allpatients', patientId));
           if (docSnap.exists()) {
+            data = { id: docSnap.id, ...docSnap.data(), _type: 'unified_appointment', firestoreCollection: 'allpatients' };
+          } else {
+            docSnap = await getDoc(doc(db, 'appointments', patientId));
+            if (docSnap.exists()) {
             const appt = docSnap.data();
 
             let formattedDate = appt.dateString || appt.date || 'No Date';
@@ -1112,6 +1116,7 @@ const PatientProfile = ({ route, navigation }) => {
             Alert.alert('Not Found', 'Patient profile or booking details could not be found.');
             navigation.goBack();
             return;
+          }
           }
         }
         const displayBranch = getDisplayBranchHelper(userData, data);
@@ -2980,6 +2985,7 @@ const PatientProfile = ({ route, navigation }) => {
   });
 
   export default PatientProfile;
+
 
 
 

@@ -1725,7 +1725,7 @@ Wishing you good health!`;
   const handleMarkPaymentStatus = async (status) => {
     setLoading(true);
     try {
-      const collectionName = patient?._type === 'online' ? 'appointments' : 'patients';
+      const collectionName = patient?.firestoreCollection || (patient?._type === 'online' ? 'appointments' : 'patients');
       const docRef = doc(db, collectionName, patientId);
       const amount = feeAmount;
 
@@ -1840,7 +1840,7 @@ Wishing you good health!`;
   const handleCollectMedicineFee = async () => {
     setLoading(true);
     try {
-      const collectionName = patient?._type === 'online' ? 'appointments' : 'patients';
+      const collectionName = patient?.firestoreCollection || (patient?._type === 'online' ? 'appointments' : 'patients');
       const docRef = doc(db, collectionName, patientId);
 
       const amt = parseFloat(medicineFeeRequested) || 0;
@@ -2028,10 +2028,17 @@ Wishing you good health!`;
         data = patientSnap.data();
         matchedType = 'walkin';
       } else {
-        // 2. Try 'appointments' (online bookings) next
-        const apptRef = doc(db, 'appointments', patientId);
-        const apptSnap = await getDoc(apptRef);
-        if (apptSnap.exists()) {
+        const allPatientRef = doc(db, 'allpatients', patientId);
+        const allPatientSnap = await getDoc(allPatientRef);
+        if (allPatientSnap.exists()) {
+          docSnap = allPatientSnap;
+          data = allPatientSnap.data();
+          matchedType = 'unified_appointment';
+        } else {
+          // 2. Try 'appointments' (online bookings) next
+          const apptRef = doc(db, 'appointments', patientId);
+          const apptSnap = await getDoc(apptRef);
+          if (apptSnap.exists()) {
           docSnap = apptSnap;
           const apptData = apptSnap.data();
 
@@ -2059,6 +2066,7 @@ Wishing you good health!`;
             ...apptData
           };
           matchedType = 'online';
+        }
         }
       }
 
@@ -2145,7 +2153,7 @@ Wishing you good health!`;
         }
         setNutritionPlan(foundNutritionPlan);
 
-        setPatient({ id: docSnap.id, ...data, _type: matchedType, firestoreCollection: matchedType === 'walkin' ? 'patients' : 'appointments' });
+        setPatient({ id: docSnap.id, ...data, _type: matchedType, firestoreCollection: matchedType === 'walkin' ? 'patients' : (matchedType === 'unified_appointment' ? 'allpatients' : 'appointments') });
 
         // Fetch other completed visits for Medical History
         if (data.phone) {
@@ -2698,7 +2706,7 @@ Wishing you good health!`;
     setStatusDialogVisible(false);
     setLoading(true);
     try {
-      const collectionName = patient?._type === 'online' ? 'appointments' : 'patients';
+      const collectionName = patient?.firestoreCollection || (patient?._type === 'online' ? 'appointments' : 'patients');
       const docRef = doc(db, collectionName, patientId);
 
       const updateData = {
@@ -2728,7 +2736,7 @@ Wishing you good health!`;
     }
     setLoading(true);
     try {
-      const collectionName = patient?._type === 'online' ? 'appointments' : 'patients';
+      const collectionName = patient?.firestoreCollection || (patient?._type === 'online' ? 'appointments' : 'patients');
       const docRef = doc(db, collectionName, patientId);
 
       await updateDoc(docRef, {
@@ -2785,7 +2793,7 @@ Wishing you good health!`;
       const currentUrls = patient?.prescriptionUrls || (patient?.prescriptionUrl ? [patient.prescriptionUrl] : []);
       const newUrls = [...currentUrls, downloadUrl];
 
-      const collectionName = patient?._type === 'online' ? 'appointments' : 'patients';
+      const collectionName = patient?.firestoreCollection || (patient?._type === 'online' ? 'appointments' : 'patients');
       const docRef = doc(db, collectionName, patientId);
       await updateDoc(docRef, {
         prescriptionUrls: newUrls,
@@ -2812,7 +2820,7 @@ Wishing you good health!`;
           try {
             const currentUrls = patient?.prescriptionUrls || (patient?.prescriptionUrl ? [patient.prescriptionUrl] : []);
             const newUrls = currentUrls.filter((_, idx) => idx !== indexToRemove);
-            const collectionName = patient?._type === 'online' ? 'appointments' : 'patients';
+            const collectionName = patient?.firestoreCollection || (patient?._type === 'online' ? 'appointments' : 'patients');
             const docRef = doc(db, collectionName, patientId);
             await updateDoc(docRef, {
               prescriptionUrls: newUrls,
